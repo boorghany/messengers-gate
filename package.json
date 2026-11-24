@@ -1,0 +1,40 @@
+{
+  "name": "@boorghany/bale-gate",
+  "version": "1.0.0",
+  "description": "Approval-gated, read-only access to Bale messenger chats for Claude Code (MCP server, macOS, Touch ID)",
+  "type": "module",
+  "bin": {
+    "bale-gate": "bin/bale-gate.js"
+  },
+  "files": [
+    "bin/",
+    "src/",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "login": "node bin/bale-gate.js login",
+    "start": "node bin/bale-gate.js serve",
+    "build:approve": "swiftc -O src/approve.swift -o bin/bale-approve",
+    "prepack": "npm run build:approve"
+  },
+  "os": [
+    "darwin"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/boorghany/bale-gate.git"
+  },
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "playwright-core": "^1.65.1",
+    "zod": "^4.6.7"
+  }
+}
