@@ -16,7 +16,7 @@
     "login": "node bin/messengers-gate.js login bale",
     "start": "node bin/messengers-gate.js serve",
     "build:approve": "swiftc -O src/approve.swift -o bin/messengers-gate-approve",
-    "prepack": "npm run build:approve"
+    "build:dmg": "bash mac/build-dmg.sh"
   },
   "os": [
     "darwin"

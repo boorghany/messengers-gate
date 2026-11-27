@@ -19,16 +19,21 @@ Note: opening a chat in Bale web may mark its messages as seen.
 ## Requirements
 
 macOS with Touch ID (or login password fallback), Google Chrome, Node.js 20+.
-The package ships a prebuilt Apple-silicon approval helper; on Intel Macs run `npm run build:approve` (needs Xcode command line tools).
+Building the DMG needs Xcode command line tools.
 
-## Install (local, from source)
+## Install
+
+1. Open `MessengersGate-<version>.dmg` and drag **Messengers Gate** to Applications.
+2. Open the app and choose **ورود به بله (اسکن QR)**: scan the QR code in the Chrome window, wait for your chats, close the window.
+3. Open the app again and choose **ثبت در Claude Code** (or run `claude mcp add -s user messengers-gate -- "/Applications/Messengers Gate.app/Contents/MacOS/messengers-gate" serve`).
+
+The app's executable is also the command-line tool: `"/Applications/Messengers Gate.app/Contents/MacOS/messengers-gate" where|login bale|serve|guard`. It needs Node.js 20+ installed.
+
+## Build the DMG
 
 ```bash
-git clone <this repo> messengers-gate && cd messengers-gate
-npm install && npm pack                 # builds the Touch ID approval helper
-npm install -g ./messengers-gate-*.tgz
-messengers-gate login bale              # scan the QR code, wait for chats, close the window
-claude mcp add -s user messengers-gate -- messengers-gate serve
+npm install
+npm run build:dmg        # -> build/MessengersGate-<version>.dmg (ad-hoc signed, not notarized)
 ```
 
 ## Data and settings
@@ -49,7 +54,7 @@ The gate is enforced by the approval window and Touch ID. Each messenger session
     "PreToolUse": [
       {
         "matcher": "Bash|Read|Edit|Write|MultiEdit|Grep|Glob|NotebookEdit|WebFetch|WebSearch|mcp__.*",
-        "hooks": [{ "type": "command", "command": "messengers-gate guard" }]
+        "hooks": [{ "type": "command", "command": "\"/Applications/Messengers Gate.app/Contents/MacOS/messengers-gate\" guard" }]
       }
     ]
   }
