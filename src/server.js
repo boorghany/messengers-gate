@@ -3,7 +3,7 @@
 // (Bale for now; each messenger gets its own tool).
 // Claude gives an approximate name; matching runs locally and the candidate
 // list is shown only to the person at this Mac, who picks the chat, may shorten
-// the window, and approves with Touch ID. Only messages inside the approved
+// the window, and approves with one click. Only messages inside the approved
 // window of the chosen chat are returned.
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
@@ -39,7 +39,9 @@ function askApproval(messenger, hint, candidates, minutes, reason) {
           }
           resolve({ approved: false, why: r.why ?? 'denied' });
         } catch {
-          resolve({ approved: false, why: err ? `helper error: ${err.message}` : 'bad helper output' });
+          // Never pass err.message on: it contains the command line, i.e. the candidate chat names.
+          const why = err?.killed ? 'no answer (timeout)' : err ? `approval window failed (code ${err.code ?? '?'})` : 'bad helper output';
+          resolve({ approved: false, why });
         }
       });
   });
@@ -68,7 +70,7 @@ server.registerTool('bale_read_chat', {
     `Request read-only access to recent messages of ONE Bale chat (private, group or channel). ` +
     `Give the name roughly as the person said it; matching is fuzzy and runs locally, and you never see the ` +
     `contact list. The person at the Mac sees your hint, picks the right chat from local matches, may shorten ` +
-    `the window or deny, and approves with Touch ID. Only messages newer than now - approved minutes are ` +
+    `the window or deny, and clicks Approve. Only messages newer than now - approved minutes are ` +
     `returned (max ${CONFIG.maxMinutes} minutes, ${CONFIG.maxMessages} messages), as text. ` +
     `Ask for the shortest window that answers the question, and do not retry a denied request unless asked.`,
   inputSchema: {

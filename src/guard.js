@@ -28,7 +28,7 @@ const hit = needles.find((n) => haystack.includes(n));
 if (hit) {
   process.stderr.write(
     `Blocked by messengers-gate guard: this ${tool} call touches "${hit}". ` +
-    'Bale chats may only be read through the messengers-gate tools, with the person\'s Touch ID approval.\n');
+    'Bale chats may only be read through the messengers-gate tools, with the person\'s approval.\n');
   process.exit(2);
 }
 process.exit(0);

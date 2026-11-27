@@ -2,11 +2,11 @@
 
 Approval-gated, read-only access to messenger chats for Claude Code. Supported today: [Bale](https://bale.ai). More messengers (and web SMS) are planned; each gets its own tool and its own session folder.
 
-Claude never gets a messenger session or your contact list. It gets MCP tools such as `bale_read_chat`, and every call needs **your approval with Touch ID** on the Mac:
+Claude never gets a messenger session or your contact list. It gets MCP tools such as `bale_read_chat`, and every call needs **your approval** in a window on the Mac:
 
 1. Claude asks with an approximate name ("Ali from work", "vahid", «خانواده»), a look-back window in minutes and a reason.
 2. messengers-gate matches the name **locally** against your chats (Persian/Arabic letter variants, half-spaces, Finglish ↔ Persian script) and shows you the best matches.
-3. A native macOS window shows Claude's hint, the reason and the window. You pick the right chat (or "none of these"), can shorten the window, and approve with Touch ID. Return / Esc means **deny**; no answer in 2 minutes means deny.
+3. A short native macOS window shows Claude's reason, the best-matching chat and the time window. You can pick another match (or "none"), shorten the window, and click Approve. Return / Esc means **deny**; no answer in 2 minutes means deny.
 4. Only messages of that chat inside the approved window are returned, as text. One-time codes and card numbers are masked.
 5. Every request is written to an audit log (chat, window, reason, decision; no message text).
 
@@ -18,7 +18,7 @@ Note: opening a chat in Bale web may mark its messages as seen.
 
 ## Requirements
 
-macOS with Touch ID (or login password fallback), Google Chrome, Node.js 20+.
+macOS 13+, Google Chrome, Node.js 20+.
 Building the DMG needs Xcode command line tools.
 
 ## Install
@@ -46,7 +46,7 @@ npm run build:dmg        # -> build/MessengersGate-<version>.dmg (ad-hoc signed,
 
 ## Security model (read this)
 
-The gate is enforced by the approval window and Touch ID. Each messenger session lives in its own folder, but messengers-gate runs as your macOS user, so a process with your shell rights could in principle read that folder directly. `messengers-gate guard` (optional) closes those side paths for Claude Code: as a `PreToolUse` hook it denies any tool call (shell, file tools, browsers, web fetch) that mentions the data folder, the installed package, the approval helper or `bale.ai`. Add it to `~/.claude/settings.json`:
+The gate is enforced by the approval window. Each messenger session lives in its own folder, but messengers-gate runs as your macOS user, so a process with your shell rights could in principle read that folder directly. `messengers-gate guard` (optional) closes those side paths for Claude Code: as a `PreToolUse` hook it denies any tool call (shell, file tools, browsers, web fetch) that mentions the data folder, the installed package, the approval helper or `bale.ai`. Add it to `~/.claude/settings.json`:
 
 ```json
 {

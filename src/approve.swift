@@ -1,11 +1,10 @@
 // messengers-gate-approve: asks the person at this Mac to approve one chat read request.
-// Usage: messengers-gate-approve --messenger <name> --chat <hint> --candidates <json array> --minutes <n> --reason <text> [--timeout <sec>]
+// Usage: messengers-gate-approve --messenger <name> --chat <hint> --candidates <json array>
+//        --minutes <n> --reason <text> [--timeout <sec>]
 // Prints one JSON line: {"approved":true,"minutes":N,"candidate":i} or {"approved":false,"why":"..."}
-// Approval needs Touch ID (or the login password as fallback), so no other
-// process can approve on the person's behalf.
+// Return/Esc, closing, "none of these" or no answer before the timeout all mean deny.
 
 import AppKit
-import LocalAuthentication
 
 func arg(_ name: String) -> String? {
     let a = CommandLine.arguments
@@ -20,20 +19,23 @@ func emit(_ obj: [String: Any]) -> Never {
     exit(0)
 }
 
-func fmtMinutes(_ m: Int) -> String {
-    if m < 60 { return "\(m) دقیقه" }
-    if m % 60 == 0 { return "\(m / 60) ساعت" }
-    return "\(m / 60) ساعت و \(m % 60) دقیقه"
+func fa(_ n: Int) -> String {
+    String(String(n).map { c in c.wholeNumberValue.map { Character(UnicodeScalar(0x06F0 + $0)!) } ?? c })
 }
 
-guard let chat = arg("--chat"), let minStr = arg("--minutes"), let requested = Int(minStr), requested > 0 else {
+func fmtMinutes(_ m: Int) -> String {
+    if m < 60 { return "\(fa(m)) دقیقه" }
+    if m % 60 == 0 { return "\(fa(m / 60)) ساعت" }
+    return "\(fa(m / 60)) ساعت و \(fa(m % 60)) دقیقه"
+}
+
+guard let hint = arg("--chat"), let minStr = arg("--minutes"), let requested = Int(minStr), requested > 0 else {
     emit(["approved": false, "why": "bad arguments"])
 }
-let reason = arg("--reason") ?? "(بدون دلیل)"
+let reason = arg("--reason") ?? ""
 let messenger = arg("--messenger") ?? "پیام‌رسان"
 let timeout = Double(arg("--timeout") ?? "120") ?? 120
-// --candidates: JSON array of chat titles; if absent, the hint itself is the only candidate.
-var candidates: [String] = [chat]
+var candidates: [String] = [hint]
 if let raw = arg("--candidates"), let d = raw.data(using: .utf8),
    let arr = try? JSONSerialization.jsonObject(with: d) as? [String] {
     candidates = arr
@@ -42,69 +44,90 @@ if let raw = arg("--candidates"), let d = raw.data(using: .utf8),
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
 
-// Auto-deny if nobody answers in time.
-DispatchQueue.main.asyncAfter(deadline: .now() + timeout) {
+// Auto-deny on a background queue: the main queue is blocked while the modal window runs.
+DispatchQueue.global().asyncAfter(deadline: .now() + timeout) {
     emit(["approved": false, "why": "timeout"])
+}
+
+// --- layout helpers (right-to-left, larger text) ---
+let bodyFont = NSFont.systemFont(ofSize: 16)
+let width: CGFloat = 380
+
+func label(_ text: String, font: NSFont = bodyFont, color: NSColor = .labelColor) -> NSTextField {
+    let l = NSTextField(wrappingLabelWithString: text)
+    l.font = font
+    l.textColor = color
+    l.alignment = .right
+    l.baseWritingDirection = .rightToLeft
+    l.preferredMaxLayoutWidth = width
+    l.widthAnchor.constraint(equalToConstant: width).isActive = true
+    return l
+}
+
+func popup(_ items: [String]) -> NSPopUpButton {
+    let p = NSPopUpButton(frame: .zero, pullsDown: false)
+    p.font = NSFont.systemFont(ofSize: 15)
+    p.controlSize = .large
+    p.addItems(withTitles: items)
+    p.userInterfaceLayoutDirection = .rightToLeft
+    p.widthAnchor.constraint(equalToConstant: width).isActive = true
+    return p
 }
 
 DispatchQueue.main.async {
     app.activate(ignoringOtherApps: true)
 
-    let alert = NSAlert()
-    alert.alertStyle = .warning
-    alert.messageText = "درخواست Claude برای خواندن پیام‌های \(messenger)"
-    alert.informativeText = """
-    نامی که Claude گفته است: «\(chat)»
-    بازه‌ی درخواستی: \(fmtMinutes(requested)) اخیر
-    دلیل: \(reason)
-
-    گفتگوی درست و بازه‌ی مجاز را انتخاب کنید. تأیید با Touch ID انجام می‌شود.
-    """
-
-    // Candidate chats found locally by fuzzy matching; Claude never sees this list.
-    let chatPopup = NSPopUpButton(frame: NSRect(x: 0, y: 34, width: 320, height: 26), pullsDown: false)
-    for c in candidates { chatPopup.addItem(withTitle: c) }
-    chatPopup.addItem(withTitle: "هیچ‌کدام از این‌ها (رد درخواست)")
-    chatPopup.selectItem(at: candidates.isEmpty ? 0 : 0)
-
-    // Window choices: the requested value plus shorter standard values.
+    let chatPopup = popup(candidates + ["هیچ‌کدام"])
     var choices = [5, 15, 30, 60, 120, 360, 720, 1440].filter { $0 < requested }
     choices.append(requested)
     choices.reverse()
-    let popup = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 320, height: 26), pullsDown: false)
-    for c in choices { popup.addItem(withTitle: fmtMinutes(c) + " اخیر") }
-    popup.selectItem(at: 0)
+    let windowPopup = popup(choices.map { fmtMinutes($0) + " اخیر" })
 
-    let box = NSView(frame: NSRect(x: 0, y: 0, width: 320, height: 60))
-    box.addSubview(chatPopup)
-    box.addSubview(popup)
-    alert.accessoryView = box
+    var rows: [NSView] = [label("\u{200F}درخواست Claude برای خواندن پیام‌های \(messenger)", font: .boldSystemFont(ofSize: 18))]
+    if !reason.isEmpty { rows.append(label(reason, color: .secondaryLabelColor)) }
+    rows.append(chatPopup)
+    rows.append(windowPopup)
 
-    alert.addButton(withTitle: "رد")              // first = default (Return) = safe choice
-    alert.addButton(withTitle: "تأیید با Touch ID")
+    let stack = NSStackView(views: rows)
+    stack.orientation = .vertical
+    stack.alignment = .trailing
+    stack.spacing = 12
+    stack.userInterfaceLayoutDirection = .rightToLeft
+    stack.translatesAutoresizingMaskIntoConstraints = false
+    let fit = stack.fittingSize
+    stack.frame = NSRect(x: 0, y: 0, width: width, height: fit.height)
+
+    let alert = NSAlert()
+    alert.alertStyle = .informational
+    alert.messageText = ""
+    alert.informativeText = ""
+    // App icon from the bundle (helper lives in Contents/Resources/app/bin).
+    let exe = URL(fileURLWithPath: CommandLine.arguments[0]).resolvingSymlinksInPath()
+    let icns = exe.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        .appendingPathComponent("AppIcon.icns")
+    if let icon = NSImage(contentsOf: icns) { alert.icon = icon }
+    alert.accessoryView = stack
+    alert.addButton(withTitle: "رد")       // first = default (Return) = safe choice
+    alert.addButton(withTitle: "تأیید")
+    for b in alert.buttons { b.font = NSFont.systemFont(ofSize: 15); b.controlSize = .large }
     alert.window.level = .floating
+    alert.window.contentView?.userInterfaceLayoutDirection = .rightToLeft
+
+    // Development aid: MG_SNAPSHOT=/path.png renders the window to a file and denies.
+    if let snap = ProcessInfo.processInfo.environment["MG_SNAPSHOT"], let view = alert.window.contentView {
+        alert.layout()
+        if let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
+            view.cacheDisplay(in: view.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: snap))
+        }
+        emit(["approved": false, "why": "snapshot"])
+    }
 
     let resp = alert.runModal()
-    if resp != .alertSecondButtonReturn {
-        emit(["approved": false, "why": "denied"])
-    }
-    let granted = choices[popup.indexOfSelectedItem]
+    guard resp == .alertSecondButtonReturn else { emit(["approved": false, "why": "denied"]) }
     let pick = chatPopup.indexOfSelectedItem
-    if pick >= candidates.count {
-        emit(["approved": false, "why": "no matching chat chosen"])
-    }
-    let chosen = candidates[pick]
-
-    let ctx = LAContext()
-    var err: NSError?
-    guard ctx.canEvaluatePolicy(.deviceOwnerAuthentication, error: &err) else {
-        emit(["approved": false, "why": "auth unavailable: \(err?.localizedDescription ?? "")"])
-    }
-    ctx.evaluatePolicy(.deviceOwnerAuthentication,
-                       localizedReason: "خواندن «\(chosen)» برای \(fmtMinutes(granted)) اخیر") { ok, e in
-        if ok { emit(["approved": true, "minutes": granted, "candidate": pick]) }
-        emit(["approved": false, "why": "auth failed: \(e?.localizedDescription ?? "")"])
-    }
+    guard pick < candidates.count else { emit(["approved": false, "why": "no matching chat chosen"]) }
+    emit(["approved": true, "minutes": choices[windowPopup.indexOfSelectedItem], "candidate": pick])
 }
 
 app.run()
