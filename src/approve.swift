@@ -1,5 +1,5 @@
-// bale-approve: asks the person at this Mac to approve one Bale read request.
-// Usage: bale-approve --chat <hint> --candidates <json array> --minutes <n> --reason <text> [--timeout <sec>]
+// messengers-gate-approve: asks the person at this Mac to approve one chat read request.
+// Usage: messengers-gate-approve --messenger <name> --chat <hint> --candidates <json array> --minutes <n> --reason <text> [--timeout <sec>]
 // Prints one JSON line: {"approved":true,"minutes":N,"candidate":i} or {"approved":false,"why":"..."}
 // Approval needs Touch ID (or the login password as fallback), so no other
 // process can approve on the person's behalf.
@@ -30,6 +30,7 @@ guard let chat = arg("--chat"), let minStr = arg("--minutes"), let requested = I
     emit(["approved": false, "why": "bad arguments"])
 }
 let reason = arg("--reason") ?? "(بدون دلیل)"
+let messenger = arg("--messenger") ?? "پیام‌رسان"
 let timeout = Double(arg("--timeout") ?? "120") ?? 120
 // --candidates: JSON array of chat titles; if absent, the hint itself is the only candidate.
 var candidates: [String] = [chat]
@@ -51,7 +52,7 @@ DispatchQueue.main.async {
 
     let alert = NSAlert()
     alert.alertStyle = .warning
-    alert.messageText = "درخواست Claude برای خواندن پیام‌های بله"
+    alert.messageText = "درخواست Claude برای خواندن پیام‌های \(messenger)"
     alert.informativeText = """
     نامی که Claude گفته است: «\(chat)»
     بازه‌ی درخواستی: \(fmtMinutes(requested)) اخیر

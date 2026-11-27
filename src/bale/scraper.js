@@ -22,7 +22,7 @@ export async function withBale(fn) {
   try {
     const page = context.pages()[0];
     const ready = await page.waitForSelector('[data-dialog-key]', { timeout: 30000 }).then(() => true, () => false);
-    if (!ready) throw new Error('Bale web is not logged in. The person must run `npm run login` in ~/bale-gate.');
+    if (!ready) throw new Error('Bale web is not logged in. The person must run `messengers-gate login bale`.');
     return await fn(page);
   } finally {
     await context.close().catch(() => {});

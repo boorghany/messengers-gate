@@ -1,4 +1,4 @@
-// One-time login: opens a visible Chrome window on web.bale.ai so the person
+// One-time Bale login: opens a visible Chrome window on web.bale.ai so the person
 // can scan the QR code. Close the window when the chat list is showing.
 import { openBale } from './browser.js';
 

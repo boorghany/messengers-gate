@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// bale-gate MCP server: the only path from Claude to Bale messages.
+// messengers-gate MCP server: the only path from Claude to messenger chats
+// (Bale for now; each messenger gets its own tool).
 // Claude gives an approximate name; matching runs locally and the candidate
 // list is shown only to the person at this Mac, who picks the chat, may shorten
 // the window, and approves with Touch ID. Only messages inside the approved
@@ -11,7 +12,7 @@ import { execFile } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
 import path from 'node:path';
 import { APPROVE_BIN, LOG_DIR, loadConfig } from './paths.js';
-import { withBale, listChats, readChat } from './scraper.js';
+import { withBale, listChats, readChat } from './bale/scraper.js';
 import { rankChats } from './match.js';
 
 const CONFIG = loadConfig();
@@ -21,11 +22,11 @@ function audit(entry) {
     JSON.stringify({ at: new Date().toISOString(), ...entry }) + '\n', { mode: 0o600 });
 }
 
-function askApproval(hint, candidates, minutes, reason) {
+function askApproval(messenger, hint, candidates, minutes, reason) {
   const labels = candidates.map((c) => `${c.title}  (${c.kind === 'private' ? 'شخصی' : c.kind === 'bot' ? 'بات' : 'گروه/کانال'})`);
   return new Promise((resolve) => {
     execFile(APPROVE_BIN,
-      ['--chat', hint, '--candidates', JSON.stringify(labels), '--minutes', String(minutes),
+      ['--messenger', messenger, '--chat', hint, '--candidates', JSON.stringify(labels), '--minutes', String(minutes),
        '--reason', reason, '--timeout', String(CONFIG.approvalTimeoutSec)],
       { timeout: (CONFIG.approvalTimeoutSec + 30) * 1000 },
       (err, stdout) => {
@@ -59,7 +60,7 @@ export function redactSecrets(s) {
 const fmt = (d) => d.toLocaleString('sv-SE', { timeZone: 'Asia/Tehran' }).slice(0, 16);
 const text = (t, isError = false) => ({ ...(isError ? { isError } : {}), content: [{ type: 'text', text: t }] });
 
-const server = new McpServer({ name: 'bale-gate', version: '1.1.0' });
+const server = new McpServer({ name: 'messengers-gate', version: '1.1.0' });
 
 server.registerTool('bale_read_chat', {
   title: 'Read a Bale chat (needs approval)',
@@ -83,20 +84,20 @@ server.registerTool('bale_read_chat', {
       const chats = await listChats(page);
       const candidates = rankChats(chats, [who, ...alternatives], { limit: CONFIG.maxCandidates });
       if (!candidates.length) {
-        audit({ hint: who, alternatives, requested: minutes, reason, decision: 'no-match' });
+        audit({ messenger: 'bale', hint: who, alternatives, requested: minutes, reason, decision: 'no-match' });
         return text(`No chat resembles "${who}". Ask the person for a closer spelling of the name.`);
       }
 
-      const decision = await askApproval(who, candidates, minutes, reason);
+      const decision = await askApproval('بله', who, candidates, minutes, reason);
       if (!decision.approved) {
-        audit({ hint: who, alternatives, requested: minutes, reason, decision: 'denied', why: decision.why });
+        audit({ messenger: 'bale', hint: who, alternatives, requested: minutes, reason, decision: 'denied', why: decision.why });
         return text(`Request denied (${decision.why}). Do not retry unless the person asks you to.`);
       }
 
       const since = new Date(Date.now() - decision.minutes * 60_000);
       const { messages, reachedCutoff } = await readChat(page, decision.chat.key, since, CONFIG.maxMessages);
       const inWindow = messages.filter((m) => m.time >= since).slice(-CONFIG.maxMessages);
-      audit({ hint: who, chosen: decision.chat.title, requested: minutes, granted: decision.minutes, reason, decision: 'approved', returned: inWindow.length });
+      audit({ messenger: 'bale', hint: who, chosen: decision.chat.title, requested: minutes, granted: decision.minutes, reason, decision: 'approved', returned: inWindow.length });
 
       const body = inWindow.map((m) => `[${fmt(m.time)}] ${m.sender ?? '?'}: ${redactSecrets(m.text)}`).join('\n');
       const note = reachedCutoff ? '' : '\n(Note: history could not be loaded back to the start of the window; older messages in the window may be missing.)';
@@ -108,7 +109,7 @@ server.registerTool('bale_read_chat', {
         `${body || '(no messages in this window)'}${note}`);
     });
   } catch (e) {
-    audit({ hint: who, requested: minutes, reason, error: String(e.message ?? e) });
+    audit({ messenger: 'bale', hint: who, requested: minutes, reason, error: String(e.message ?? e) });
     return text(`Reading failed: ${e.message ?? e}`, true);
   }
 }));

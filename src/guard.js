@@ -10,25 +10,25 @@ let call;
 try { call = JSON.parse(input); } catch { call = { tool_name: '?', tool_input: input }; }   // fail closed on odd input
 
 const tool = String(call.tool_name ?? '');
-if (tool.startsWith('mcp__bale-gate__')) process.exit(0);    // the gate itself is the allowed path
+if (tool.startsWith('mcp__messengers-gate__')) process.exit(0);    // the gate itself is the allowed path
 
 // Undo shell escaping and quoting so "Application\ Support" and 'Application'' Support' still match.
 const haystack = JSON.stringify(call.tool_input ?? {}).toLowerCase()
   .replace(/\\\\/g, '\\').replace(/\\(.)/g, '$1').replace(/["'`]/g, '');
 const needles = [
-  'bale-gate/profile',
+  'messengers-gate/bale',
   DATA_DIR.toLowerCase(),
-  'application support/bale-gate',
+  'application support/messengers-gate',
   PKG_DIR.toLowerCase(),
-  '@boorghany/bale-gate/',
-  'bale-approve',
+  'node_modules/messengers-gate/',
+  'messengers-gate-approve',
   'bale.ai',
 ];
 const hit = needles.find((n) => haystack.includes(n));
 if (hit) {
   process.stderr.write(
-    `Blocked by bale-gate guard: this ${tool} call touches "${hit}". ` +
-    'Bale chats may only be read through the bale_read_chat tool, with the person\'s Touch ID approval.\n');
+    `Blocked by messengers-gate guard: this ${tool} call touches "${hit}". ` +
+    'Bale chats may only be read through the messengers-gate tools, with the person\'s Touch ID approval.\n');
   process.exit(2);
 }
 process.exit(0);

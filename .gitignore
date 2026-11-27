@@ -4,4 +4,4 @@ node_modules/
 profile/
 logs/
 config.json
-bin/bale-approve
+bin/messengers-gate-approve

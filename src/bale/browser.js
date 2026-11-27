@@ -1,11 +1,13 @@
 // Owns the dedicated Chrome profile that holds the Bale web session.
 import { chromium } from 'playwright-core';
-import { PROFILE_DIR, ensureDataDir } from './paths.js';
+import path from 'node:path';
+import { ensureDataDir, messengerDir } from '../paths.js';
 
 export const BALE_URL = 'https://web.bale.ai/';
 
 export async function openBale({ headless }) {
   ensureDataDir();
+  const PROFILE_DIR = path.join(messengerDir('bale'), 'profile');
   const context = await chromium.launchPersistentContext(PROFILE_DIR, {
     channel: 'chrome',
     headless,

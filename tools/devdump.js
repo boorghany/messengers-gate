@@ -2,7 +2,7 @@
 // content masked (letters -> x, digits -> 9) so selectors can be found
 // without anyone reading real chats. Times (hh:mm) and date words are kept.
 // Usage: node src/devdump.js [chatIndex]   (chatIndex = position in chat list, 0-based)
-import { openBale } from '../src/browser.js';
+import { openBale } from '../src/bale/browser.js';
 
 const chatIndex = process.argv[2] !== undefined ? Number(process.argv[2]) : null;
 const { context, page } = await openBale({ headless: true });
