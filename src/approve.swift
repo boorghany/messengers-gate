@@ -31,6 +31,9 @@ func fa(_ n: Int) -> String {
 
 func fmtMinutes(_ m: Int) -> String {
     if m < 60 { return "\(fa(m)) دقیقه" }
+    if m == 525600 { return "۱ سال" }
+    if m >= 43200 && m % 43200 == 0 { return "\(fa(m / 43200)) ماه" }
+    if m >= 1440 && m % 1440 == 0 { return "\(fa(m / 1440)) روز" }
     if m % 60 == 0 { return "\(fa(m / 60)) ساعت" }
     return "\(fa(m / 60)) ساعت و \(fa(m % 60)) دقیقه"
 }
@@ -38,6 +41,7 @@ func fmtMinutes(_ m: Int) -> String {
 let action = arg("--action") ?? "read"
 let messageText = arg("--text") ?? ""
 let requested = Int(arg("--minutes") ?? "") ?? 0
+let maxMinutes = max(Int(arg("--max-minutes") ?? "") ?? requested, requested)
 guard let hint = arg("--chat"), ["read", "draft", "send", "readdraft"].contains(action),
       action != "read" || requested > 0, !["draft", "send"].contains(action) || !messageText.isEmpty else {
     emit(["approved": false, "why": "bad arguments"])
@@ -89,10 +93,11 @@ DispatchQueue.main.async {
     app.activate(ignoringOtherApps: true)
 
     let chatPopup = popup(candidates + ["هیچ‌کدام"])
-    var choices = [5, 15, 30, 60, 120, 360, 720, 1440].filter { $0 < requested }
-    choices.append(requested)
-    choices.reverse()
+    // The person may shorten or lengthen the window, up to maxMinutes; the requested one is preselected.
+    let standard = [5, 15, 30, 60, 120, 360, 720, 1440, 2880, 4320, 10080, 43200, 129600, 259200, 388800, 525600]
+    let choices = Array(Set(standard.filter { $0 <= maxMinutes } + [requested])).sorted(by: >)
     let windowPopup = popup(choices.map { fmtMinutes($0) + " اخیر" })
+    windowPopup.selectItem(at: choices.firstIndex(of: requested) ?? 0)
 
     let titles = ["read": "خواندن پیام‌های", "readdraft": "خواندن پیش‌نویس در", "draft": "نوشتن پیش‌نویس در", "send": "ارسال پیام در"]
     var rows: [NSView] = [label("\u{200F}درخواست Claude برای \(titles[action]!) \(messenger)", font: .boldSystemFont(ofSize: 18))]

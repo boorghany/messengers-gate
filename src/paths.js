@@ -21,7 +21,7 @@ export function messengerDir(name) {
 }
 
 export const DEFAULT_CONFIG = {
-  maxMinutes: 1440,          // hard cap on the look-back window
+  maxMinutes: 525600,        // hard cap on the look-back window (1 year)
   maxMessages: 500,          // hard cap on returned messages
   approvalTimeoutSec: 120,   // unanswered requests are denied
   maxCandidates: 8,          // chats shown in the approval window

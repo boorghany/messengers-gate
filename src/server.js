@@ -3,7 +3,7 @@
 // (Bale, Telegram, WhatsApp and SMS via Google Messages for web; each messenger gets its own read tool,
 // and approval-gated drafts and sending for messengers that support them).
 // Claude gives an approximate name; matching runs locally and the candidate
-// list is shown only to the person at this Mac, who picks the chat, may shorten
+// list is shown only to the person at this Mac, who picks the chat, may shorten or lengthen
 // the window, and approves with one click. Only messages inside the approved
 // window of the chosen chat are returned.
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -34,7 +34,7 @@ function askApproval(messenger, hint, candidates, { minutes = 0, reason, photos 
   const labels = candidates.map((c) => KIND[c.kind] ? `${c.title}  (${KIND[c.kind]})` : c.title);
   const args = ['--messenger', messenger, '--chat', hint, '--candidates', JSON.stringify(labels), '--action', action,
     '--reason', reason, '--timeout', String(CONFIG.approvalTimeoutSec)];
-  if (action === 'read') args.push('--minutes', String(minutes), ...(photos ? ['--photos', '1'] : []));
+  if (action === 'read') args.push('--minutes', String(minutes), '--max-minutes', String(CONFIG.maxMinutes), ...(photos ? ['--photos', '1'] : []));
   if (action === 'draft' || action === 'send') args.push('--text', text);
   return new Promise((resolve) => {
     execFile(APPROVE_BIN, args, { timeout: (CONFIG.approvalTimeoutSec + 30) * 1000, maxBuffer: 1 << 20 },
@@ -44,7 +44,7 @@ function askApproval(messenger, hint, candidates, { minutes = 0, reason, photos 
           const pick = Number.isInteger(r.candidate) && r.candidate >= 0 && r.candidate < candidates.length;
           // Never grant more than was asked for, whatever the helper says.
           if (r.approved && pick && action !== 'read') return resolve({ approved: true, chat: candidates[r.candidate] });
-          if (r.approved && pick && Number.isInteger(r.minutes) && r.minutes > 0 && r.minutes <= minutes) {
+          if (r.approved && pick && Number.isInteger(r.minutes) && r.minutes > 0 && r.minutes <= CONFIG.maxMinutes) {
             return resolve({ approved: true, minutes: r.minutes, chat: candidates[r.candidate], photos: photos && r.photos === true });
           }
           resolve({ approved: false, why: r.why ?? 'denied' });
@@ -63,14 +63,14 @@ const serial = (fn) => { const p = busy.then(fn, fn); busy = p.catch(() => {}); 
 const fmt = (d) => d.toLocaleString('sv-SE', { timeZone: 'Asia/Tehran' }).slice(0, 16);
 const text = (t, isError = false) => ({ ...(isError ? { isError } : {}), content: [{ type: 'text', text: t }] });
 
-const server = new McpServer({ name: 'messengers-gate', version: '1.7.0' });
+const server = new McpServer({ name: 'messengers-gate', version: '1.9.0' });
 
 server.registerTool('bale_read_chat', {
   title: 'Read a Bale chat (needs approval)',
   description:
     `Request read-only access to recent messages of ONE Bale chat (private, group or channel). ` +
     `Give the name roughly as the person said it; matching is fuzzy and runs locally, and you never see the ` +
-    `contact list. The person at the Mac sees your hint, picks the right chat from local matches, may shorten ` +
+    `contact list. The person at the Mac sees your hint, picks the right chat from local matches, may shorten or lengthen ` +
     `the window or deny, and clicks Approve. Only messages newer than now - approved minutes are ` +
     `returned (max ${CONFIG.maxMinutes} minutes, ${CONFIG.maxMessages} messages), as text. ` +
     `With photos=true the person may also allow the photos in that window (newest ${CONFIG.maxPhotos}), ` +
@@ -154,7 +154,7 @@ server.registerTool('sms_read_chat', {
     `Request read-only access to recent messages of ONE SMS/RCS conversation on the person's phone, ` +
     `through Google Messages for web. Give the contact or sender name (or number) roughly as the person said it; ` +
     `matching is fuzzy and runs locally, and you never see the conversation list. The person at the Mac picks the ` +
-    `right conversation, may shorten the window or deny, and clicks Approve. Only messages newer than ` +
+    `right conversation, may shorten or lengthen the window or deny, and clicks Approve. Only messages newer than ` +
     `now - approved minutes are returned (max ${CONFIG.maxMinutes} minutes, ${CONFIG.maxMessages} messages), as text; ` +
     `one-time codes and card numbers are masked. Ask for the shortest window that answers the question, ` +
     `and do not retry a denied request unless asked.`,
@@ -220,7 +220,7 @@ server.registerTool('telegram_read_chat', {
   description:
     `Request read-only access to recent messages of ONE Telegram chat (private, group, channel, bot or Saved Messages). ` +
     `Give the name roughly as the person said it; matching is fuzzy and runs locally, and you never see the ` +
-    `chat list. The person at the Mac picks the right chat, may shorten the window or deny, and clicks Approve. ` +
+    `chat list. The person at the Mac picks the right chat, may shorten or lengthen the window or deny, and clicks Approve. ` +
     `Only messages newer than now - approved minutes are returned (max ${CONFIG.maxMinutes} minutes, ` +
     `${CONFIG.maxMessages} messages), as text; media appear as [photo], [video], [file: name] etc. One-time codes and ` +
     `card numbers are masked. Ask for the shortest window that answers the question, and do not retry a denied request unless asked.`,
@@ -269,7 +269,7 @@ server.registerTool('whatsapp_read_chat', {
   description:
     `Request read-only access to recent messages of ONE WhatsApp chat (private or group). ` +
     `Give the name or number roughly as the person said it; matching is fuzzy and runs locally, and you never see the ` +
-    `chat list. The person at the Mac picks the right chat, may shorten the window or deny, and clicks Approve. ` +
+    `chat list. The person at the Mac picks the right chat, may shorten or lengthen the window or deny, and clicks Approve. ` +
     `Only messages newer than now - approved minutes are returned (max ${CONFIG.maxMinutes} minutes, ` +
     `${CONFIG.maxMessages} messages), as text, with minute precision; media with a caption appear as [media] plus the caption, ` +
     `media without a caption are not listed. One-time codes and card numbers are masked. Ask for the shortest window ` +
