@@ -17,12 +17,14 @@ const haystack = JSON.stringify(call.tool_input ?? {}).toLowerCase()
   .replace(/\\\\/g, '\\').replace(/\\(.)/g, '$1').replace(/["'`]/g, '');
 const needles = [
   'messengers-gate/bale',
+  'messengers-gate/gmessages',
   DATA_DIR.toLowerCase(),
   'application support/messengers-gate',
   PKG_DIR.toLowerCase(),
   'node_modules/messengers-gate/',
   'messengers-gate-approve',
   'bale.ai',
+  'messages.google.com',
 ];
 const hit = needles.find((n) => haystack.includes(n));
 if (hit) {

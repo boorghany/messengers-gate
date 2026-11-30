@@ -26,6 +26,7 @@ export const DEFAULT_CONFIG = {
   approvalTimeoutSec: 120,   // unanswered requests are denied
   maxCandidates: 8,          // chats shown in the approval window
   maxPhotos: 10,             // photos returned per request (newest first)
+  smsMaxConversations: 400,  // Google Messages conversations searched for a name (newest first)
 };
 
 export function ensureDataDir() {

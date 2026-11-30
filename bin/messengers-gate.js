@@ -7,7 +7,7 @@
 import { DATA_DIR, CONFIG_FILE, LOG_DIR, ensureDataDir } from '../src/paths.js';
 
 const [cmd, arg] = process.argv.slice(2);
-const MESSENGERS = ['bale'];
+const MESSENGERS = ['bale', 'gmessages'];
 
 if (cmd === 'serve') {
   await import('../src/server.js');
