@@ -18,6 +18,7 @@ const haystack = JSON.stringify(call.tool_input ?? {}).toLowerCase()
 const needles = [
   'messengers-gate/bale',
   'messengers-gate/gmessages',
+  'messengers-gate/telegram',
   DATA_DIR.toLowerCase(),
   'application support/messengers-gate',
   PKG_DIR.toLowerCase(),
@@ -25,6 +26,7 @@ const needles = [
   'messengers-gate-approve',
   'bale.ai',
   'messages.google.com',
+  'web.telegram.org',
 ];
 const hit = needles.find((n) => haystack.includes(n));
 if (hit) {

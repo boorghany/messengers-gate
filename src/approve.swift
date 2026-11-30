@@ -1,7 +1,12 @@
 // messengers-gate-approve: asks the person at this Mac to approve one chat read request.
 // Usage: messengers-gate-approve --messenger <name> --chat <hint> --candidates <json array>
-//        --minutes <n> --reason <text> [--timeout <sec>] [--photos 1]
-// Prints one JSON line: {"approved":true,"minutes":N,"candidate":i,"photos":bool} or {"approved":false,"why":"..."}
+//        --reason <text> [--timeout <sec>]
+//        read:      [--action read] --minutes <n> [--photos 1]
+//        draft/send: --action draft|send --text <exact message text>
+//        readdraft:  --action readdraft
+// Prints one JSON line: {"approved":true,"minutes":N,"candidate":i,"photos":bool} (minutes/photos only for
+// read) or {"approved":false,"why":"..."}. For draft/send the text is shown read-only: it cannot be edited here,
+// so what is approved is exactly what the gate writes.
 // With --photos 1 a checkbox (on by default) lets the person decide whether photos are sent too.
 // Return/Esc, closing, "none of these" or no answer before the timeout all mean deny.
 
@@ -30,7 +35,11 @@ func fmtMinutes(_ m: Int) -> String {
     return "\(fa(m / 60)) ساعت و \(fa(m % 60)) دقیقه"
 }
 
-guard let hint = arg("--chat"), let minStr = arg("--minutes"), let requested = Int(minStr), requested > 0 else {
+let action = arg("--action") ?? "read"
+let messageText = arg("--text") ?? ""
+let requested = Int(arg("--minutes") ?? "") ?? 0
+guard let hint = arg("--chat"), ["read", "draft", "send", "readdraft"].contains(action),
+      action != "read" || requested > 0, !["draft", "send"].contains(action) || !messageText.isEmpty else {
     emit(["approved": false, "why": "bad arguments"])
 }
 let reason = arg("--reason") ?? ""
@@ -85,17 +94,41 @@ DispatchQueue.main.async {
     choices.reverse()
     let windowPopup = popup(choices.map { fmtMinutes($0) + " اخیر" })
 
-    var rows: [NSView] = [label("\u{200F}درخواست Claude برای خواندن پیام‌های \(messenger)", font: .boldSystemFont(ofSize: 18))]
+    let titles = ["read": "خواندن پیام‌های", "readdraft": "خواندن پیش‌نویس در", "draft": "نوشتن پیش‌نویس در", "send": "ارسال پیام در"]
+    var rows: [NSView] = [label("\u{200F}درخواست Claude برای \(titles[action]!) \(messenger)", font: .boldSystemFont(ofSize: 18))]
     if !reason.isEmpty { rows.append(label(reason, color: .secondaryLabelColor)) }
+    if action == "send" || action == "draft" { rows.append(label(action == "send" ? "گیرنده:" : "گفتگو:", font: .boldSystemFont(ofSize: 15))) }
     rows.append(chatPopup)
-    rows.append(windowPopup)
+    if action == "read" { rows.append(windowPopup) }
+    if action == "send" || action == "draft" {
+        rows.append(label(action == "send" ? "متنی که ارسال می‌شود:" : "متن پیش‌نویس:", font: .boldSystemFont(ofSize: 15)))
+        let tv = NSTextView(frame: NSRect(x: 0, y: 0, width: width - 4, height: 10))
+        tv.string = messageText
+        tv.font = bodyFont
+        tv.isEditable = false
+        tv.isSelectable = true
+        tv.baseWritingDirection = .natural
+        tv.alignment = .natural
+        tv.textContainerInset = NSSize(width: 6, height: 6)
+        tv.isVerticallyResizable = true
+        tv.textContainer?.widthTracksTextView = true
+        tv.layoutManager?.ensureLayout(for: tv.textContainer!)
+        let used = tv.layoutManager?.usedRect(for: tv.textContainer!).height ?? 40
+        let sv = NSScrollView(frame: NSRect(x: 0, y: 0, width: width, height: min(220, used + 16)))
+        sv.documentView = tv
+        sv.hasVerticalScroller = used + 16 > 220
+        sv.borderType = .bezelBorder
+        sv.widthAnchor.constraint(equalToConstant: width).isActive = true
+        sv.heightAnchor.constraint(equalToConstant: min(220, used + 16)).isActive = true
+        rows.append(sv)
+    }
     let photosBox = NSButton(checkboxWithTitle: "عکس‌های این بازه هم فرستاده شود", target: nil, action: nil)
     photosBox.font = bodyFont
     photosBox.state = .on
     photosBox.userInterfaceLayoutDirection = .rightToLeft
     photosBox.alignment = .right
     photosBox.widthAnchor.constraint(equalToConstant: width).isActive = true
-    if photosRequested { rows.append(photosBox) }
+    if photosRequested && action == "read" { rows.append(photosBox) }
 
     let stack = NSStackView(views: rows)
     stack.orientation = .vertical
@@ -117,7 +150,7 @@ DispatchQueue.main.async {
     if let icon = NSImage(contentsOf: icns) { alert.icon = icon }
     alert.accessoryView = stack
     alert.addButton(withTitle: "رد")       // first = default (Return) = safe choice
-    alert.addButton(withTitle: "تأیید")
+    alert.addButton(withTitle: action == "send" ? "ارسال" : action == "draft" ? "ذخیره‌ی پیش‌نویس" : "تأیید")
     for b in alert.buttons { b.font = NSFont.systemFont(ofSize: 15); b.controlSize = .large }
     alert.window.level = .floating
     alert.window.contentView?.userInterfaceLayoutDirection = .rightToLeft
@@ -136,6 +169,7 @@ DispatchQueue.main.async {
     guard resp == .alertSecondButtonReturn else { emit(["approved": false, "why": "denied"]) }
     let pick = chatPopup.indexOfSelectedItem
     guard pick < candidates.count else { emit(["approved": false, "why": "no matching chat chosen"]) }
+    if action != "read" { emit(["approved": true, "candidate": pick]) }
     emit(["approved": true, "minutes": choices[windowPopup.indexOfSelectedItem], "candidate": pick,
           "photos": photosRequested && photosBox.state == .on])
 }

@@ -1,8 +1,18 @@
 # messengers-gate
 
-Approval-gated, read-only access to messenger chats for Claude Code. Supported today: [Bale](https://bale.ai) (`bale_read_chat`) and SMS/RCS through [Google Messages for web](https://messages.google.com/web) (`sms_read_chat`). More messengers may follow; each gets its own tool and its own session folder.
+Approval-gated access to messenger chats for Claude Code: reading, drafts and sending, each request approved by you. Supported today: [Bale](https://bale.ai) (`bale_read_chat`), [Telegram](https://web.telegram.org) (`telegram_read_chat`) and SMS/RCS through [Google Messages for web](https://messages.google.com/web) (`sms_read_chat`). More messengers may follow; each gets its own tool and its own session folder.
 
-Claude never gets a messenger session or your contact list. It gets MCP tools such as `bale_read_chat`, and every call needs **your approval** in a window on the Mac:
+Writing, also approval-gated, one approval per action:
+
+| Tool | What it does | Messengers |
+|---|---|---|
+| `message_draft` | puts the text in a chat's compose box as an unsent draft | Telegram |
+| `message_read_draft` | reads the draft saved in a chat | Telegram |
+| `message_send` | sends one message | Telegram, Bale |
+
+For drafts and sending the approval window shows the chosen chat and the exact text, read-only; the gate types exactly that text, checks the compose box matches it before sending, and confirms the sent message in the chat. Bale's web client keeps no drafts between sessions, so Bale supports sending only.
+
+Claude never gets a messenger session or your contact list. It gets MCP tools such as `bale_read_chat` and `message_send`, and every call needs **your approval** in a window on the Mac:
 
 1. Claude asks with an approximate name ("Ali from work", "vahid", «خانواده»), a look-back window in minutes and a reason.
 2. messengers-gate matches the name **locally** against your chats (Persian/Arabic letter variants, half-spaces, Finglish ↔ Persian script) and shows you the best matches.
@@ -12,7 +22,9 @@ Claude never gets a messenger session or your contact list. It gets MCP tools su
 
 ## How it works
 
-For Bale, messengers-gate keeps its own Chrome profile logged in to `web.bale.ai` (QR login once). On an approved request it opens the chat headless, scrolls back far enough, and reads the messages from the web client's local database (IndexedDB), which has exact timestamps. Approved photos are taken from the web client's own photo cache (shown messages download into it; if a photo cannot be loaded, its small built-in thumbnail is sent and marked as such). Nothing is ever sent to the chat.
+For Bale, messengers-gate keeps its own Chrome profile logged in to `web.bale.ai` (QR login once). On an approved request it opens the chat headless, scrolls back far enough, and reads the messages from the web client's local database (IndexedDB), which has exact timestamps. Approved photos are taken from the web client's own photo cache (shown messages download into it; if a photo cannot be loaded, its small built-in thumbnail is sent and marked as such). Reading never sends anything; messages are sent only by `message_send`, after their own approval.
+
+For Telegram, messengers-gate keeps its own Chrome profile logged in to Telegram Web (version K, QR login once). The chat list, names and drafts come from the web client's local database; messages are read from the opened chat, where each one carries its exact time and sender.
 
 For SMS, messengers-gate keeps a separate Chrome profile paired with Google Messages for web. The pairing window is a plain Chrome window (Google refuses sign-in in automated browsers); reads run headless on the same profile using the macOS keychain. Google Messages encrypts its local storage, so the gate reads the opened conversation from the page itself; every message carries its exact date and time. Only the most recent conversations (newest first, up to `smsMaxConversations`) are searched for the name, and loading stops early once a near-exact match appears. One-time codes and card numbers are masked in every reply.
 
@@ -27,10 +39,11 @@ Building the DMG needs Xcode command line tools.
 
 1. Open `MessengersGate-<version>.dmg` and drag **Messengers Gate** to Applications.
 2. Open the app and choose **ورود به بله (اسکن QR)**: scan the QR code in the Chrome window, wait for your chats, close the window.
-3. For SMS, choose **ورود به پیامک (Google Messages)**: sign in with Google or scan the QR code with the phone (Messages > Device pairing), wait for the conversations, then quit that Chrome with ⌘Q.
-4. Open the app again and choose **ثبت در Claude Code** (or run `claude mcp add -s user messengers-gate -- "/Applications/Messengers Gate.app/Contents/MacOS/messengers-gate" serve`).
+3. For Telegram, choose **ورود به تلگرام (اسکن QR)**: on the phone open Telegram > Settings > Devices > Link Desktop Device, scan the code, wait for your chats, close the window.
+4. For SMS, choose **ورود به پیامک (Google Messages)**: sign in with Google or scan the QR code with the phone (Messages > Device pairing), wait for the conversations, then quit that Chrome with ⌘Q.
+5. Open the app again and choose **ثبت در Claude Code** (or run `claude mcp add -s user messengers-gate -- "/Applications/Messengers Gate.app/Contents/MacOS/messengers-gate" serve`).
 
-The app's executable is also the command-line tool: `"/Applications/Messengers Gate.app/Contents/MacOS/messengers-gate" where|login bale|login gmessages|serve|guard`. It needs Node.js 20+ installed.
+The app's executable is also the command-line tool: `"/Applications/Messengers Gate.app/Contents/MacOS/messengers-gate" where|login bale|login telegram|login gmessages|serve|guard`. It needs Node.js 20+ installed.
 
 ## Build the DMG
 
@@ -44,13 +57,14 @@ npm run build:dmg        # -> build/MessengersGate-<version>.dmg (ad-hoc signed,
 `messengers-gate where` prints the data folder (default `~/Library/Application Support/messengers-gate`, mode 700):
 
 - `bale/profile/`: the Chrome profile with the Bale session
+- `telegram/profile/`: the Chrome profile with the Telegram Web session
 - `gmessages/profile/`: the Chrome profile paired with Google Messages for web
 - `config.json`: `maxMinutes` (default 1440), `maxMessages` (500), `approvalTimeoutSec` (120), `maxCandidates` (8), `maxPhotos` (10), `smsMaxConversations` (400)
-- `logs/audit.jsonl`: one line per request
+- `logs/audit.jsonl`: one line per request (chat, window, reason, decision; for drafts and sends the text length, never the text)
 
 ## Security model (read this)
 
-The gate is enforced by the approval window. Each messenger session lives in its own folder, but messengers-gate runs as your macOS user, so a process with your shell rights could in principle read that folder directly. `messengers-gate guard` (optional) closes those side paths for Claude Code: as a `PreToolUse` hook it denies any tool call (shell, file tools, browsers, web fetch) that mentions the data folder, the installed package, the approval helper, `bale.ai` or `messages.google.com`. Add it to `~/.claude/settings.json`:
+The gate is enforced by the approval window. Each messenger session lives in its own folder, but messengers-gate runs as your macOS user, so a process with your shell rights could in principle read that folder directly. `messengers-gate guard` (optional) closes those side paths for Claude Code: as a `PreToolUse` hook it denies any tool call (shell, file tools, browsers, web fetch) that mentions the data folder, the installed package, the approval helper, `bale.ai`, `web.telegram.org` or `messages.google.com`. Add it to `~/.claude/settings.json`:
 
 ```json
 {

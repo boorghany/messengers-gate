@@ -1,6 +1,6 @@
 #!/bin/bash
 # Messengers Gate.app main executable.
-#   With arguments (serve | login bale|gmessages | where | guard): runs the CLI. Claude Code starts "serve".
+#   With arguments (serve | login bale|telegram|gmessages | where | guard): runs the CLI. Claude Code starts "serve".
 #   Opened from Finder (no arguments): shows a small menu.
 set -u
 SELF="$(readlink -f "$0" 2>/dev/null || echo "$0")"
@@ -41,10 +41,11 @@ find_claude() {
 
 LOGIN="ورود به بله (اسکن QR)"
 LOGIN_SMS="ورود به پیامک (Google Messages)"
+LOGIN_TG="ورود به تلگرام (اسکن QR)"
 REGISTER="ثبت در Claude Code"
 FOLDER="نمایش پوشه‌ی داده و لاگ"
 CHOICE="$(osascript \
-  -e "set r to choose from list {\"$LOGIN\", \"$LOGIN_SMS\", \"$REGISTER\", \"$FOLDER\"} with title \"$TITLE\" with prompt \"دسترسی کنترل‌شده‌ی Claude به پیام‌رسان‌ها. چه کاری انجام شود؟\" OK button name \"اجرا\" cancel button name \"بستن\"" \
+  -e "set r to choose from list {\"$LOGIN\", \"$LOGIN_TG\", \"$LOGIN_SMS\", \"$REGISTER\", \"$FOLDER\"} with title \"$TITLE\" with prompt \"دسترسی کنترل‌شده‌ی Claude به پیام‌رسان‌ها. چه کاری انجام شود؟\" OK button name \"اجرا\" cancel button name \"بستن\"" \
   -e 'if r is false then return ""' -e 'return item 1 of r' 2>/dev/null)"
 
 case "$CHOICE" in
@@ -52,6 +53,11 @@ case "$CHOICE" in
     "$NODE" "$CLI" login bale >/dev/null 2>&1 \
       && alert "پنجره‌ی ورود بسته شد و نشست بله ذخیره شد." \
       || alert "ورود به بله با خطا روبه‌رو شد. اگر پنجره‌ی دیگری از این برنامه باز است، آن را ببندید و دوباره امتحان کنید."
+    ;;
+  "$LOGIN_TG")
+    "$NODE" "$CLI" login telegram >/dev/null 2>&1 \
+      && alert "پنجره‌ی ورود بسته شد و نشست تلگرام ذخیره شد." \
+      || alert "ورود به تلگرام با خطا روبه‌رو شد. اگر پنجره‌ی دیگری از این برنامه باز است، آن را ببندید و دوباره امتحان کنید."
     ;;
   "$LOGIN_SMS")
     alert "در پنجره‌ی Chrome با حساب Google وارد شوید یا QR را با گوشی اسکن کنید (Messages > Device pairing). وقتی فهرست گفتگوها آمد، با ⌘Q از Chrome خارج شوید."

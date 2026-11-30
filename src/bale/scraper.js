@@ -46,7 +46,11 @@ export async function listChats(page) {
     const [dialogs, users, groups] = await Promise.all([all(db, 'short_dialogs'), all(db, 'users'), all(db, 'groups')]);
     db.close();
     const U = new Map(users.map((u) => [u.id, u])), G = new Map(groups.map((g) => [g.id, g]));
+    let me = null; try { me = JSON.parse(localStorage.getItem('user'))?.id ?? null; } catch {}
     return dialogs.map((d) => {
+      if (d.peer.type === 1 && me != null && String(d.peer.id) === String(me)) {
+        return { key: String(d.id), kind: 'saved', title: 'Saved Messages', names: ['Saved Messages', 'پیام‌های ذخیره‌شده'], date: d.date || 0 };
+      }
       if (d.peer.type === 1) {
         const u = U.get(d.peer.id) || {};
         const title = u.localName || u.name || '';
@@ -202,4 +206,42 @@ export async function fetchPhotos(page, items) {
     return g?.tooBig ? { tooBig: g.tooBig } : null;
   });
   return out;
+}
+
+/**
+ * Sends exactly `text` to one chat and confirms it by an outgoing message with that text in
+ * the chat's local history. Line breaks are typed as Shift+Enter so nothing is sent early.
+ */
+export async function sendMessage(page, chat, text) {
+  const key = chat.key;
+  if (!/^\d+$/.test(key)) throw new Error('bad chat key');
+  await page.goto(`https://web.bale.ai/chat?uid=${key}`, { waitUntil: 'domcontentloaded' });
+  const box = page.locator('#editable-message-text');
+  await box.waitFor({ timeout: 30000 });
+  await page.waitForTimeout(2000);
+  const startedAt = Date.now();
+  await box.click();
+  await page.keyboard.press('Meta+A');
+  await page.keyboard.press('Backspace');
+  const lines = text.split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    if (i) await page.keyboard.press('Shift+Enter');
+    if (lines[i]) await page.keyboard.insertText(lines[i]);
+  }
+  await page.waitForTimeout(500);
+  const typed = (await box.innerText()).replace(/\u00a0/g, ' ').trim();
+  if (typed !== text.trim()) throw new Error('The text in the compose box does not match the approved text; nothing was sent.');
+  await page.locator('[aria-label="send-button"]').first().click();
+  for (let i = 0; i < 40; i++) {
+    await page.waitForTimeout(500);
+    const found = await page.evaluate(new Function('args', `return (async () => {${IDB_HELPERS}
+      const q = await open('query-db');
+      const rows = q.objectStoreNames.contains('peer_' + args.key) ? await all(q, 'peer_' + args.key) : [];
+      q.close();
+      return rows.some((r) => r.data?.isOut && r.date >= args.since - 60000
+        && (r.data?.message?.textMessage?.text ?? '').trim() === args.text.trim());
+    })()`), { key, since: startedAt, text });
+    if (found) { await page.waitForTimeout(1500); return { sent: true }; }
+  }
+  return { sent: false };
 }
