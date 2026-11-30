@@ -68,7 +68,7 @@ function scorePair(hint, name) {
     const hst = hs.split(' '), nst = ns.split(' ');
     const sk = hst.reduce((acc, t) => acc + Math.max(...nst.map((x) => (x === t ? 1 : ratio(t, x)))), 0) / hst.length;
     best = Math.max(best, sk * 0.8);
-    // spacing differs between spellings ("naad secure" vs «نادسکیور»)
+    // spacing differs between spellings ("data soft" vs «دیتاسافت»)
     const hj = hs.replace(/ /g, ''), nj = ns.replace(/ /g, '');
     const joined = nj.includes(hj) ? Math.max(ratio(hj, nj), 0.9) : ratio(hj, nj);
     best = Math.max(best, joined * 0.8);
