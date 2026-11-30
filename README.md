@@ -6,13 +6,13 @@ Claude never gets a messenger session or your contact list. It gets MCP tools su
 
 1. Claude asks with an approximate name ("Ali from work", "vahid", «خانواده»), a look-back window in minutes and a reason.
 2. messengers-gate matches the name **locally** against your chats (Persian/Arabic letter variants, half-spaces, Finglish ↔ Persian script) and shows you the best matches.
-3. A short native macOS window shows Claude's reason, the best-matching chat and the time window. You can pick another match (or "none"), shorten the window, and click Approve. Return / Esc means **deny**; no answer in 2 minutes means deny.
-4. Only messages of that chat inside the approved window are returned, as text. One-time codes and card numbers are masked.
+3. A short native macOS window shows Claude's reason, the best-matching chat and the time window. You can pick another match (or "none"), shorten the window, and click Approve. If Claude also asked for photos, a checkbox (on by default) decides whether the photos in that window are sent too. Return / Esc means **deny**; no answer in 2 minutes means deny.
+4. Only messages of that chat inside the approved window are returned, as text. One-time codes and card numbers are masked. Photos are returned as images only when you left the photos box ticked (newest `maxPhotos`); they are not masked.
 5. Every request is written to an audit log (chat, window, reason, decision; no message text).
 
 ## How it works
 
-For Bale, messengers-gate keeps its own Chrome profile logged in to `web.bale.ai` (QR login once). On an approved request it opens the chat headless, scrolls back far enough, and reads the messages from the web client's local database (IndexedDB), which has exact timestamps. Nothing is ever sent.
+For Bale, messengers-gate keeps its own Chrome profile logged in to `web.bale.ai` (QR login once). On an approved request it opens the chat headless, scrolls back far enough, and reads the messages from the web client's local database (IndexedDB), which has exact timestamps. Approved photos are taken from the web client's own photo cache (shown messages download into it; if a photo cannot be loaded, its small built-in thumbnail is sent and marked as such). Nothing is ever sent to the chat.
 
 Note: opening a chat in Bale web may mark its messages as seen.
 
@@ -41,7 +41,7 @@ npm run build:dmg        # -> build/MessengersGate-<version>.dmg (ad-hoc signed,
 `messengers-gate where` prints the data folder (default `~/Library/Application Support/messengers-gate`, mode 700):
 
 - `bale/profile/`: the Chrome profile with the Bale session
-- `config.json`: `maxMinutes` (default 1440), `maxMessages` (500), `approvalTimeoutSec` (120), `maxCandidates` (8)
+- `config.json`: `maxMinutes` (default 1440), `maxMessages` (500), `approvalTimeoutSec` (120), `maxCandidates` (8), `maxPhotos` (10)
 - `logs/audit.jsonl`: one line per request
 
 ## Security model (read this)

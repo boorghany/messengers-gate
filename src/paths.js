@@ -25,6 +25,7 @@ export const DEFAULT_CONFIG = {
   maxMessages: 500,          // hard cap on returned messages
   approvalTimeoutSec: 120,   // unanswered requests are denied
   maxCandidates: 8,          // chats shown in the approval window
+  maxPhotos: 10,             // photos returned per request (newest first)
 };
 
 export function ensureDataDir() {

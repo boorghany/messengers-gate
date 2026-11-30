@@ -7,6 +7,9 @@
 //   db/groups          {id, title, nick, groupType} peer.type 2 (groups and channels)
 //   query-db/peer_<key> {rid, date(ms), data:{senderUid, isOut, message:{textMessage|documentMessage|...}}}
 //   query-db/_meta     {unique_id:<key>, ranges:[{start,end}], loaded_start}
+//   photos: documentMessage with ext.documentExPhoto {w,h}, fileId, thumb.thumb (tiny JPEG bytes);
+//   the full photo lands in Cache Storage "Photos" at /anbari/Photos/<fileId> once the
+//   message is shown (or clicked); message rows carry data-date=<date ms>.
 import { openBale } from './browser.js';
 
 export async function withBale(fn) {
@@ -96,8 +99,13 @@ export async function readChat(page, key, since, maxMessages) {
     const users = await all(db, 'users');
     db.close();
     const U = new Map(users.map((u) => [u.id, u.localName || u.name || u.nick]));
+    const b64 = (u8) => { if (!u8) return null; let s = ''; for (const b of Object.values(u8)) s += String.fromCharCode(b); return btoa(s); };
     const text = (m) => {
       if (!m) return '[empty]';
+      if (m.documentMessage?.ext?.documentExPhoto) {
+        const cap = m.documentMessage.caption?.text ?? '';
+        return '[photo]' + (cap ? ' ' + cap : '');
+      }
       if (m.textMessage) return m.textMessage.text;
       if (m.templateMessage) return m.templateMessage.generalMessage?.textMessage?.text ?? '[template message]';
       if (m.documentMessage) {
@@ -114,8 +122,84 @@ export async function readChat(page, key, since, maxMessages) {
       outgoing: !!r.data?.isOut,
       sender: r.data?.isOut ? 'me' : (U.get(r.data?.senderUid) || r.data?.authorSign || null),
       text: text(r.data?.message),
+      photo: r.data?.message?.documentMessage?.ext?.documentExPhoto
+        ? { fileId: String(r.data.message.documentMessage.fileId), thumb: b64(r.data.message.documentMessage.thumb?.thumb) }
+        : null,
     })).filter((m) => m.text !== null).sort((a, b) => a.date - b.date);
   })()`), [key, since.getTime()]);
 
   return { messages: rows.map((r) => ({ ...r, time: new Date(r.date) })), reachedCutoff };
+}
+
+const PHOTO_URL = 'https://web.bale.ai/anbari/Photos/';
+const MAX_PHOTO_BYTES = 4_500_000;
+
+/**
+ * Full-size photos for messages of the chat open in `page` (after readChat).
+ * Each item: {date, fileId, thumb}. Returns, in the same order, {data(base64), mime,
+ * preview} (preview=true: only Bale's tiny thumbnail could be had), {tooBig} or null.
+ */
+export async function fetchPhotos(page, items) {
+  const fromCache = (fileId) => page.evaluate(async ([url, max]) => {
+    const r = await (await caches.open('Photos')).match(url);
+    if (!r) return null;
+    const b = await r.blob();
+    if (b.size > max) return { tooBig: b.size };
+    const data = await new Promise((res) => { const f = new FileReader(); f.onload = () => res(String(f.result).split(',')[1]); f.readAsDataURL(b); });
+    return { data, mime: b.type || 'image/jpeg' };
+  }, [PHOTO_URL + fileId, MAX_PHOTO_BYTES]);
+  const waitCache = async (fileId, ms) => {
+    for (let t = 0; t < ms; t += 500) { const got = await fromCache(fileId); if (got) return got; await page.waitForTimeout(500); }
+    return null;
+  };
+  // The message list is virtualized: scroll until the message's row exists in the DOM.
+  const bringIntoDom = async (date) => {
+    for (let i = 0; i < 60; i++) {
+      const where = await page.evaluate((date) => {
+        const s = document.querySelector('#message_list_scroller_id');
+        const dates = [...document.querySelectorAll('[data-date]')].map((e) => Number(e.getAttribute('data-date')));
+        if (!s || !dates.length) return 'gone';
+        if (dates.includes(date)) return 'here';
+        const before = s.scrollTop;
+        s.scrollTop += (date < Math.min(...dates) ? -1 : 1) * s.clientHeight * 0.7;
+        return s.scrollTop === before ? 'stuck' : 'moved';
+      }, date);
+      if (where === 'here') return true;
+      if (where !== 'moved') return false;
+      await page.waitForTimeout(700);
+    }
+    return false;
+  };
+
+  const dbg = process.env.MG_DEBUG ? (...a) => console.error('[photos]', ...a) : () => {};
+  // Bale's photo cache is small and evicts old entries, so take what is already
+  // there before loading the rest.
+  const got = [];
+  for (const { fileId } of items) got.push(/^-?\d+$/.test(fileId) ? await fromCache(fileId) : null);
+  for (const [i, { date, fileId }] of items.entries()) {
+    if (got[i] || !/^-?\d+$/.test(fileId)) continue;
+    const inDom = await bringIntoDom(Number(date));
+    dbg(i, 'inDom', inDom);
+    if (!inDom) continue;
+    // Showing the message makes the web client download the photo into its cache.
+    const row = page.locator(`[data-date="${Number(date)}"]`).first();
+    await row.scrollIntoViewIfNeeded().catch(() => {});
+    got[i] = await waitCache(fileId, 6000);
+    dbg(i, 'after scroll', !!got[i]);
+    if (!got[i]) {
+      // Some photos load only on a click, which opens the viewer; close it afterwards.
+      const clicked = await row.locator('[data-sentry-component="PhotoFC"]').first().click({ timeout: 3000 }).then(() => true, () => false);
+      got[i] = await waitCache(fileId, 12000);
+      dbg(i, 'clicked', clicked, 'after click', !!got[i]);
+      await page.keyboard.press('Escape').catch(() => {});
+      await page.waitForTimeout(300);
+    }
+  }
+  const out = items.map(({ thumb }, i) => {
+    const g = got[i];
+    if (g?.data) return { data: g.data, mime: g.mime, preview: false };
+    if (thumb) return { data: thumb, mime: 'image/jpeg', preview: true };
+    return g?.tooBig ? { tooBig: g.tooBig } : null;
+  });
+  return out;
 }

@@ -1,7 +1,8 @@
 // messengers-gate-approve: asks the person at this Mac to approve one chat read request.
 // Usage: messengers-gate-approve --messenger <name> --chat <hint> --candidates <json array>
-//        --minutes <n> --reason <text> [--timeout <sec>]
-// Prints one JSON line: {"approved":true,"minutes":N,"candidate":i} or {"approved":false,"why":"..."}
+//        --minutes <n> --reason <text> [--timeout <sec>] [--photos 1]
+// Prints one JSON line: {"approved":true,"minutes":N,"candidate":i,"photos":bool} or {"approved":false,"why":"..."}
+// With --photos 1 a checkbox (on by default) lets the person decide whether photos are sent too.
 // Return/Esc, closing, "none of these" or no answer before the timeout all mean deny.
 
 import AppKit
@@ -35,6 +36,7 @@ guard let hint = arg("--chat"), let minStr = arg("--minutes"), let requested = I
 let reason = arg("--reason") ?? ""
 let messenger = arg("--messenger") ?? "پیام‌رسان"
 let timeout = Double(arg("--timeout") ?? "120") ?? 120
+let photosRequested = arg("--photos") == "1"
 var candidates: [String] = [hint]
 if let raw = arg("--candidates"), let d = raw.data(using: .utf8),
    let arr = try? JSONSerialization.jsonObject(with: d) as? [String] {
@@ -87,6 +89,13 @@ DispatchQueue.main.async {
     if !reason.isEmpty { rows.append(label(reason, color: .secondaryLabelColor)) }
     rows.append(chatPopup)
     rows.append(windowPopup)
+    let photosBox = NSButton(checkboxWithTitle: "عکس‌های این بازه هم فرستاده شود", target: nil, action: nil)
+    photosBox.font = bodyFont
+    photosBox.state = .on
+    photosBox.userInterfaceLayoutDirection = .rightToLeft
+    photosBox.alignment = .right
+    photosBox.widthAnchor.constraint(equalToConstant: width).isActive = true
+    if photosRequested { rows.append(photosBox) }
 
     let stack = NSStackView(views: rows)
     stack.orientation = .vertical
@@ -127,7 +136,8 @@ DispatchQueue.main.async {
     guard resp == .alertSecondButtonReturn else { emit(["approved": false, "why": "denied"]) }
     let pick = chatPopup.indexOfSelectedItem
     guard pick < candidates.count else { emit(["approved": false, "why": "no matching chat chosen"]) }
-    emit(["approved": true, "minutes": choices[windowPopup.indexOfSelectedItem], "candidate": pick])
+    emit(["approved": true, "minutes": choices[windowPopup.indexOfSelectedItem], "candidate": pick,
+          "photos": photosRequested && photosBox.state == .on])
 }
 
 app.run()
