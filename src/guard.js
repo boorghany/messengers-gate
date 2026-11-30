@@ -19,6 +19,7 @@ const needles = [
   'messengers-gate/bale',
   'messengers-gate/gmessages',
   'messengers-gate/telegram',
+  'messengers-gate/whatsapp',
   DATA_DIR.toLowerCase(),
   'application support/messengers-gate',
   PKG_DIR.toLowerCase(),
@@ -27,6 +28,7 @@ const needles = [
   'bale.ai',
   'messages.google.com',
   'web.telegram.org',
+  'web.whatsapp.com',
 ];
 const hit = needles.find((n) => haystack.includes(n));
 if (hit) {
