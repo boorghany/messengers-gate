@@ -8,9 +8,9 @@ Writing, also approval-gated, one approval per action:
 |---|---|---|
 | `message_draft` | puts the text in a chat's compose box as an unsent draft | Telegram |
 | `message_read_draft` | reads the draft saved in a chat | Telegram |
-| `message_send` | sends one message | Telegram, Bale |
+| `message_send` | sends one message | Telegram, Bale, SMS (existing conversations; sent by the phone and charged as usual) |
 
-For drafts and sending the approval window shows the chosen chat and the exact text, read-only; the gate types exactly that text, checks the compose box matches it before sending, and confirms the sent message in the chat. Bale's web client keeps no drafts between sessions, so Bale supports sending only.
+For drafts and sending the approval window shows the chosen chat and the exact text, read-only; the gate types exactly that text, checks the compose box matches it before sending, and confirms the sent message in the chat. The Bale and Google Messages web clients keep no drafts between sessions, so they support sending only. SMS conversations with a sender ID (banks, services) cannot be replied to.
 
 Claude never gets a messenger session or your contact list. It gets MCP tools such as `bale_read_chat` and `message_send`, and every call needs **your approval** in a window on the Mac:
 

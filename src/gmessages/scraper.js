@@ -145,3 +145,59 @@ export async function readChat(page, key, title, since, maxMessages) {
     })),
   };
 }
+
+// ---------------------------------------------------------------- sending
+//   compose: [data-e2e-message-input-box] (contenteditable); send: button[data-e2e-send-text-button]
+//   (disabled while empty). Sender-ID conversations (banks, services) have no compose box.
+const INPUT = '[data-e2e-message-input-box]';
+
+async function openConversation(page, key) {
+  await page.goto(`${GM_URL}/${encodeURIComponent(key)}`, { waitUntil: 'domcontentloaded' });
+  if (!(await waitFor(page, `${INPUT}, mws-message-wrapper`, 30000))) throw new Error('Could not open that conversation.');
+  await page.waitForTimeout(1500);
+  if (!(await page.$(INPUT))) throw new Error('This conversation cannot receive replies (for example a bank or service sender ID).');
+}
+
+const composerText = (page) => page.$eval(INPUT, (e) => (e.innerText ?? e.value ?? '').replace(/ /g, ' ').trim());
+
+/** Types `text` into the compose box (line breaks as Shift+Enter) and checks it matches exactly. */
+export async function prepareMessage(page, chat, text) {
+  await openConversation(page, chat.key);
+  const box = page.locator(INPUT).first();
+  await box.click();
+  await page.keyboard.press('Meta+A');
+  await page.keyboard.press('Backspace');
+  const lines = text.split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    if (i) await page.keyboard.press('Shift+Enter');
+    if (lines[i]) await page.keyboard.insertText(lines[i]);
+  }
+  await page.waitForTimeout(500);
+  if ((await composerText(page)) !== text.trim()) {
+    throw new Error('The text in the compose box does not match the approved text; nothing was sent.');
+  }
+}
+
+export async function clearComposer(page) {
+  await page.locator(INPUT).first().click();
+  await page.keyboard.press('Meta+A');
+  await page.keyboard.press('Backspace');
+  await page.waitForTimeout(800);
+  return (await composerText(page)) === '';
+}
+
+/** Sends exactly `text` and confirms a new outgoing message with that text in the thread. */
+export async function sendMessage(page, chat, text) {
+  await prepareMessage(page, chat, text);
+  const before = await page.$$eval('mws-message-wrapper[is-outgoing="true"]', (ws) => ws.map((w) => w.getAttribute('msg-id')));
+  const send = page.locator('button[data-e2e-send-text-button]:not([disabled]) >> visible=true').first();
+  await send.click({ timeout: 10000 });
+  const ok = await page.waitForFunction(({ before, text }) => [...document.querySelectorAll('mws-message-wrapper[is-outgoing="true"]')]
+    .some((w) => !before.includes(w.getAttribute('msg-id'))
+      && ((w.querySelector('.text-msg-content')?.innerText ?? '').trim() === text.trim())),
+  { before, text }, { timeout: 20000 }).then(() => true, () => false);
+  // Give the phone time to pick the message up before the browser closes.
+  await page.waitForTimeout(4000);
+  const failed = await page.evaluate(() => !!document.querySelector('mws-message-wrapper[is-outgoing="true"]:last-of-type [data-e2e-message-status*="fail" i], mws-message-wrapper[is-outgoing="true"]:last-of-type .msg-failed'));
+  return { sent: ok && !failed };
+}
