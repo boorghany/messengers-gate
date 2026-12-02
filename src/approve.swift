@@ -8,7 +8,8 @@
 //                    --file-kind photo|video|document [--preview <image path>] [--text <caption>]
 // Prints one JSON line: {"approved":true,"minutes":N,"candidate":i,"photos":bool} (minutes/photos only for
 // read) or {"approved":false,"why":"..."}. For draft/send the text is shown read-only: it cannot be edited here,
-// so what is approved is exactly what the gate writes.
+// so what is approved is exactly what the gate writes. A banner on top shows Claude and the messenger with
+// the data flowing the way the request goes (to the messenger for send/draft, to Claude for reads).
 // With --photos 1 a checkbox (on by default) lets the person decide whether photos are sent too.
 // The approve button is drawn blue (accent) but has no key equivalent, so it needs a click; Return does
 // nothing. Esc, the deny button, closing, "none of these" or no answer before the timeout all mean deny.
@@ -99,6 +100,195 @@ func popup(_ items: [String]) -> NSPopUpButton {
     return p
 }
 
+// --- banner: Claude on one side, the messenger on the other, data flowing the way the request goes ---
+// Both tiles are drawn here (brand colour + a symbol); no logo files are shipped.
+func hex(_ v: UInt32) -> NSColor {
+    NSColor(srgbRed: CGFloat((v >> 16) & 0xff) / 255, green: CGFloat((v >> 8) & 0xff) / 255,
+            blue: CGFloat(v & 0xff) / 255, alpha: 1)
+}
+let claudeColor = hex(0xD97757)
+let brands: [String: (color: NSColor, symbol: String)] = [
+    "تلگرام": (hex(0x2AABEE), "paperplane.fill"),
+    "واتس‌اپ": (hex(0x25D366), "phone.bubble.left.fill"),
+    "بله": (hex(0x00A98F), "bubble.left.fill"),
+    "پیامک": (hex(0x1A73E8), "message.fill"),
+]
+// When the real app is installed, its own icon is shown (read from the system at run time).
+let appIDs: [String: [String]] = [
+    "Claude": ["com.anthropic.claudefordesktop"],
+    "تلگرام": ["ru.keepcoder.Telegram", "com.tdesktop.Telegram"],
+    "واتس‌اپ": ["net.whatsapp.WhatsApp", "desktop.WhatsApp"],
+]
+func installedIcon(_ key: String) -> NSImage? {
+    for id in appIDs[key] ?? [] {
+        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) {
+            return NSWorkspace.shared.icon(forFile: url.path)
+        }
+    }
+    return nil
+}
+// Development aid: MG_PHASE=0..1 freezes the animation (used with MG_SNAPSHOT).
+let frozenPhase = ProcessInfo.processInfo.environment["MG_PHASE"].flatMap { Double($0) }
+
+final class FlowBanner: NSView {
+    let brand: (color: NSColor, symbol: String)
+    let name: String
+    let payload: String
+    let toMessenger: Bool
+    let started = Date()
+    let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    let claudeIcon = ProcessInfo.processInfo.environment["MG_NO_APP_ICONS"] == nil ? installedIcon("Claude") : nil
+    lazy var messengerIcon = ProcessInfo.processInfo.environment["MG_NO_APP_ICONS"] == nil ? installedIcon(name) : nil
+    static let height: CGFloat = 116
+    static let tile: CGFloat = 60
+
+    init(messenger: String, action: String, fileKind: String) {
+        brand = brands[messenger] ?? (NSColor.systemGray, "bubble.left.fill")
+        name = messenger
+        toMessenger = ["send", "draft", "sendfile"].contains(action)
+        let files = ["photo": "photo.fill", "video": "video.fill"]
+        payload = action == "sendfile" ? files[fileKind] ?? "doc.fill"
+            : action.hasSuffix("draft") ? "square.and.pencil" : "text.bubble.fill"
+        super.init(frame: NSRect(x: 0, y: 0, width: width, height: FlowBanner.height))
+        translatesAutoresizingMaskIntoConstraints = false
+        widthAnchor.constraint(equalToConstant: width).isActive = true
+        heightAnchor.constraint(equalToConstant: FlowBanner.height).isActive = true
+        setAccessibilityElement(true)
+        setAccessibilityRole(.image)
+        setAccessibilityLabel(toMessenger ? "Claude به \(messenger)" : "\(messenger) به Claude")
+        if frozenPhase == nil && !still {
+            let t = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] _ in self?.needsDisplay = true }
+            RunLoop.main.add(t, forMode: .common)   // .common includes the modal panel mode
+        }
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override var isFlipped: Bool { true }
+
+    func symbol(_ name: String, size: CGFloat, colors: [NSColor]) -> NSImage? {
+        let cfg = NSImage.SymbolConfiguration(pointSize: size, weight: .semibold)
+            .applying(NSImage.SymbolConfiguration(paletteColors: colors))
+        return NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(cfg)
+    }
+
+    func drawCentered(_ img: NSImage?, at c: NSPoint, alpha: CGFloat = 1) {
+        guard let img else { return }
+        img.draw(in: NSRect(x: c.x - img.size.width / 2, y: c.y - img.size.height / 2,
+                            width: img.size.width, height: img.size.height),
+                 from: .zero, operation: .sourceOver, fraction: alpha, respectFlipped: true, hints: nil)
+    }
+
+    func drawTile(center c: NSPoint, color: NSColor, caption: String, icon: NSImage?, glyph: (NSRect) -> Void) {
+        let s = FlowBanner.tile
+        let r = NSRect(x: c.x - s / 2, y: c.y - s / 2, width: s, height: s)
+        if let icon {
+            // macOS app icons leave ~10% transparent margin around the rounded square.
+            let big = r.insetBy(dx: -s * 0.125, dy: -s * 0.125)
+            icon.draw(in: big, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true,
+                      hints: [.interpolation: NSImageInterpolation.high])
+        } else {
+        NSGraphicsContext.saveGraphicsState()
+        let shadow = NSShadow()
+        shadow.shadowBlurRadius = 6
+        shadow.shadowOffset = NSSize(width: 0, height: -2)
+        shadow.shadowColor = NSColor.black.withAlphaComponent(0.18)
+        shadow.set()
+        color.setFill()
+        NSBezierPath(roundedRect: r, xRadius: 15, yRadius: 15).fill()
+        NSGraphicsContext.restoreGraphicsState()
+        glyph(r)
+        }
+        let para = NSMutableParagraphStyle()
+        para.alignment = .center
+        let attrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 13, weight: .medium),
+                                                    .foregroundColor: NSColor.secondaryLabelColor, .paragraphStyle: para]
+        (caption as NSString).draw(in: NSRect(x: c.x - 60, y: r.maxY + 7, width: 120, height: 18), withAttributes: attrs)
+    }
+
+    override func draw(_ dirty: NSRect) {
+        let b = bounds.insetBy(dx: 1, dy: 1)
+        NSColor.labelColor.withAlphaComponent(0.05).setFill()
+        NSBezierPath(roundedRect: b, xRadius: 16, yRadius: 16).fill()
+
+        // Right-to-left window: Claude on the right, the messenger on the left.
+        let y: CGFloat = 46
+        let claudeC = NSPoint(x: b.maxX - 64, y: y)
+        let msgC = NSPoint(x: b.minX + 64, y: y)
+        drawTile(center: claudeC, color: claudeColor, caption: "Claude", icon: claudeIcon) { r in
+            // Fallback when Claude's app isn't installed: an uneven twelve-ray spark, tapered rays.
+            let c = NSPoint(x: r.midX, y: r.midY)
+            let tips: [(CGFloat, CGFloat)] = [(-9.6, -20.9), (3.5, -20.2), (14.1, -16.2), (20.2, -3.8), (20.2, 4.2),
+                (16.6, 14.1), (10.0, 17.3), (-0.9, 20.6), (-11.1, 17.0), (-16.2, 10.8), (-20.9, -0.5), (-17.3, -12.5)]
+            let path = NSBezierPath()
+            for (dx, dy) in tips {
+                let len = (dx * dx + dy * dy).squareRoot()
+                let (ux, uy) = (dx / len, dy / len)
+                let (px, py) = (-uy, ux)
+                let tip = NSPoint(x: c.x + dx, y: c.y + dy)
+                path.move(to: NSPoint(x: c.x + px * 1.5, y: c.y + py * 1.5))
+                path.line(to: NSPoint(x: tip.x + px * 2.2 - ux * 1.2, y: tip.y + py * 2.2 - uy * 1.2))
+                path.line(to: NSPoint(x: tip.x + px * 0.8, y: tip.y + py * 0.8))
+                path.line(to: NSPoint(x: tip.x - px * 0.8, y: tip.y - py * 0.8))
+                path.line(to: NSPoint(x: tip.x - px * 2.2 - ux * 1.2, y: tip.y - py * 2.2 - uy * 1.2))
+                path.line(to: NSPoint(x: c.x - px * 1.5, y: c.y - py * 1.5))
+                path.close()
+            }
+            NSColor.white.setFill()
+            path.fill()
+            NSBezierPath(ovalIn: NSRect(x: c.x - 4.5, y: c.y - 4.5, width: 9, height: 9)).fill()
+        }
+        drawTile(center: msgC, color: brand.color, caption: name, icon: messengerIcon) { r in
+            // Two-layer symbols (phone in a bubble) need the inner layer in the tile colour to show.
+            let colors: [NSColor] = self.brand.symbol.contains(".bubble.") ? [self.brand.color, .white] : [.white]
+            self.drawCentered(self.symbol(self.brand.symbol, size: 27, colors: colors), at: NSPoint(x: r.midX, y: r.midY))
+        }
+
+        // Flow line from the source tile to the destination tile.
+        let gap = FlowBanner.tile / 2 + 14
+        let src = toMessenger ? NSPoint(x: claudeC.x - gap, y: y) : NSPoint(x: msgC.x + gap, y: y)
+        let dst = toMessenger ? NSPoint(x: msgC.x + gap, y: y) : NSPoint(x: claudeC.x - gap, y: y)
+        let elapsed = frozenPhase.map { $0 * 1.8 } ?? (still ? 0.9 : Date().timeIntervalSince(started))
+        let line = NSBezierPath()
+        line.move(to: src)
+        line.line(to: dst)
+        line.lineWidth = 3
+        line.lineCapStyle = .round
+        let pattern: [CGFloat] = [0.5, 9]
+        line.setLineDash(pattern, count: 2, phase: CGFloat(9.5 - fmod(elapsed * 22, 9.5)))
+        NSColor.secondaryLabelColor.withAlphaComponent(0.55).setStroke()
+        line.stroke()
+
+        // Arrow head at the destination.
+        let dir: CGFloat = dst.x < src.x ? -1 : 1
+        let head = NSBezierPath()
+        head.move(to: NSPoint(x: dst.x - dir * 9, y: y - 8))
+        head.line(to: NSPoint(x: dst.x + dir * 2, y: y))
+        head.line(to: NSPoint(x: dst.x - dir * 9, y: y + 8))
+        head.lineWidth = 3.5
+        head.lineCapStyle = .round
+        head.lineJoinStyle = .round
+        NSColor.controlAccentColor.setStroke()
+        head.stroke()
+
+        // The payload travels along the line, eased, fading in and out.
+        let u = fmod(elapsed, 1.8) / 1.8
+        let s = u < 0.85 ? u / 0.85 : 1
+        let eased = s * s * (3 - 2 * s)
+        let alpha = CGFloat(min(1, min(u / 0.1, (1 - u) / 0.15)))
+        let p = NSPoint(x: src.x + (dst.x - src.x - dir * 14) * CGFloat(eased), y: y)
+        let chip = NSRect(x: p.x - 17, y: p.y - 17, width: 34, height: 34)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current?.cgContext.setAlpha(alpha)
+        NSColor.controlBackgroundColor.setFill()
+        let chipPath = NSBezierPath(roundedRect: chip, xRadius: 10, yRadius: 10)
+        chipPath.fill()
+        NSColor.separatorColor.setStroke()
+        chipPath.lineWidth = 1
+        chipPath.stroke()
+        drawCentered(symbol(payload, size: 16, colors: [toMessenger ? brand.color : claudeColor]), at: p)
+        NSGraphicsContext.restoreGraphicsState()
+    }
+}
+
 DispatchQueue.main.async {
     app.activate(ignoringOtherApps: true)
 
@@ -111,7 +301,7 @@ DispatchQueue.main.async {
 
     let titles = ["read": "خواندن پیام‌های", "readdraft": "خواندن پیش‌نویس در", "draft": "نوشتن پیش‌نویس در", "send": "ارسال پیام در",
                   "sendfile": "ارسال فایل در"]
-    var rows: [NSView] = [label("\u{200F}درخواست Claude برای \(titles[action]!) \(messenger)", font: .boldSystemFont(ofSize: 18))]
+    var rows: [NSView] = [FlowBanner(messenger: messenger, action: action, fileKind: fileKind), label("\u{200F}درخواست Claude برای \(titles[action]!) \(messenger)", font: .boldSystemFont(ofSize: 18))]
     if !reason.isEmpty { rows.append(label(reason, color: .secondaryLabelColor)) }
     let sending = action == "send" || action == "sendfile"
     if sending || action == "draft" { rows.append(label(sending ? "گیرنده:" : "گفتگو:", font: .boldSystemFont(ofSize: 15))) }
