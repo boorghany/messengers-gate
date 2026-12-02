@@ -259,6 +259,37 @@ export async function sendMessage(page, chat, text) {
 export async function sendFile(page, chat, file, caption = '') {
   const key = chat.key;
   if (!/^\d+$/.test(key)) throw new Error('bad chat key');
+  // Requests are watched on the page and the context (service workers report there); each upload-like
+  // request (POST/PUT/PATCH) is summarised as method, host, a shortened path, body length and status.
+  const up = { posts: 0, bytes: 0, failed: 0, codes: {}, last: Date.now(), seen: new Set(), log: [], wsFrames: 0, wsBytes: 0, shown: '' };
+  const isUp = (r) => ['POST', 'PUT', 'PATCH'].includes(r.method());
+  const where = (u) => { try { const x = new URL(u); return x.host + x.pathname.split('/').map((p) => p.length > 24 ? p.slice(0, 8) + '…' : p).join('/'); } catch { return '?'; } };
+  const onReq = async (r) => {
+    if (!isUp(r) || up.seen.has(r)) return;
+    up.seen.add(r);
+    up.posts++;
+    up.last = Date.now();
+    const len = Number((await r.allHeaders().catch(() => ({})))['content-length'] ?? r.postDataBuffer()?.length ?? 0);
+    up.bytes += len;
+    const entry = { t: Math.round((Date.now() - (up.t0 ?? Date.now())) / 1000), m: r.method(), w: where(r.url()), len, st: '…' };
+    if (up.log.length < 14) up.log.push(entry);
+    r.response().then((res) => { entry.st = res?.status() ?? '?'; up.codes[entry.st] = (up.codes[entry.st] ?? 0) + 1; up.last = Date.now(); },
+      () => {});
+  };
+  const onFail = (r) => { if (isUp(r)) { up.failed++; const e = up.log.findLast((x) => x.w === where(r.url())); if (e) e.st = 'failed:' + (r.failure()?.errorText ?? ''); } };
+  // Bale uploads file chunks over its WebSocket, so frames sent count as upload traffic. The socket
+  // opens when the chat page loads, which is why all this is set up before navigating.
+  const onWs = (ws) => ws.on('framesent', (f) => {
+    up.wsFrames++;
+    up.wsBytes += typeof f.payload === 'string' ? Buffer.byteLength(f.payload) : f.payload?.length ?? 0;
+    if (up.t0) up.last = Date.now();
+  });
+  page.on('websocket', onWs);
+  const ctx = page.context();
+  page.on('request', onReq);
+  ctx.on('request', onReq);
+  page.on('requestfailed', onFail);
+  ctx.on('requestfailed', onFail);
   await page.goto(`https://web.bale.ai/chat?uid=${key}`, { waitUntil: 'domcontentloaded' });
   await page.locator('#editable-message-text').waitFor({ timeout: 30000 });
   await page.waitForTimeout(2000);
@@ -280,28 +311,12 @@ export async function sendFile(page, chat, file, caption = '') {
   }
   // Watch the upload itself: closing the browser while it runs cancels it (the message then stays
   // "pending" in Bale and never reaches the chat), so keep waiting as long as bytes keep going out.
-  const up = { posts: 0, bytes: 0, failed: 0, codes: {}, last: Date.now() };
-  const onReq = (r) => {
-    if (!['POST', 'PUT'].includes(r.method())) return;
-    up.posts++;
-    up.bytes += r.postDataBuffer()?.length ?? 0;
-    up.last = Date.now();
-  };
-  const onDone = async (r) => {
-    if (!['POST', 'PUT'].includes(r.method())) return;
-    const c = (await r.response().catch(() => null))?.status() ?? '?';
-    up.codes[c] = (up.codes[c] ?? 0) + 1;
-    up.last = Date.now();
-  };
-  const onFail = (r) => { if (['POST', 'PUT'].includes(r.method())) up.failed++; };
-  page.on('request', onReq);
-  page.on('requestfinished', onDone);
-  page.on('requestfailed', onFail);
+  up.t0 = Date.now();
   await modal.locator('[data-testid="confirm-button"]').first().click();
 
-  const t0 = Date.now();
+  const t0 = up.t0;
   const STALL = 120_000;              // no upload traffic for this long = stalled
-  const CAP = 20 * 60_000;            // never wait longer than this in total
+  const CAP = 30 * 60_000;            // never wait longer than this in total
   let state = null;
   try {
     while (Date.now() - t0 < CAP && Date.now() - up.last < STALL) {
@@ -317,19 +332,26 @@ export async function sendFile(page, chat, file, caption = '') {
         return m ? { state: m.data.state ?? null, fileId: !!m.data.message.documentMessage.fileId } : null;
       })()`), { key, since: startedAt, name: file.name, size: file.size });
       state = found;
+      // The size/percent texts shown in the chat change while the upload advances.
+      const shownNow = await page.evaluate(() => (document.body.innerText.match(/[\d۰-۹٫.,]+\s*(?:[%٪]|KB|MB|کیلوبایت|مگابایت)/g) ?? []).join('|')).catch(() => up.shown);
+      if (shownNow !== up.shown) { up.shown = shownNow; up.last = Date.now(); }
       if (found?.fileId) { await page.waitForTimeout(1500); return { sent: true }; }
     }
   } finally {
+    page.off('websocket', onWs);
     page.off('request', onReq);
-    page.off('requestfinished', onDone);
+    ctx.off('request', onReq);
     page.off('requestfailed', onFail);
+    ctx.off('requestfailed', onFail);
   }
+  const shown = await page.evaluate(() => (document.body.innerText.match(/[\d۰-۹٫.,]+\s*(?:[%٪]|KB|MB|کیلوبایت|مگابایت)(?:\s*(?:\/|از|of)\s*[\d۰-۹٫.,]+\s*(?:KB|MB|کیلوبایت|مگابایت))?/g) ?? []).slice(-3)).catch(() => []);
   const secs = Math.round((Date.now() - t0) / 1000);
   const why = Date.now() - t0 >= CAP ? `still uploading after ${Math.round(CAP / 60000)} minutes`
     : `no upload traffic for ${STALL / 1000} s`;
   return {
     sent: false,
-    detail: `${why}; ${up.posts} upload requests, ${Math.round(up.bytes / 1024)} KB of ${Math.round(file.size / 1024)} KB sent in ${secs} s, `
-      + `responses ${JSON.stringify(up.codes)}, ${up.failed} failed; message ${state ? `in chat (state ${state.state}, no server file yet)` : 'not in chat'}`,
+    detail: `${why}; ${up.wsFrames} WebSocket frames (${Math.round(up.wsBytes / 1024)} KB) and ${up.posts} HTTP uploads (${Math.round(up.bytes / 1024)} KB) for a ${Math.round(file.size / 1024)} KB file in ${secs} s, `
+      + `responses ${JSON.stringify(up.codes)}, ${up.failed} failed; message ${state ? `in chat (state ${state.state}, no server file yet)` : 'not in chat'}; `
+      + `progress shown ${JSON.stringify(shown)}; requests ${up.log.map((e) => `[${e.t}s ${e.m} ${e.w} ${e.len}B ${e.st}]`).join(' ')}`,
   };
 }

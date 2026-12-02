@@ -69,7 +69,7 @@ const serial = (fn) => { const p = busy.then(fn, fn); busy = p.catch(() => {}); 
 const fmt = (d) => d.toLocaleString('sv-SE', { timeZone: 'Asia/Tehran' }).slice(0, 16);
 const text = (t, isError = false) => ({ ...(isError ? { isError } : {}), content: [{ type: 'text', text: t }] });
 
-const server = new McpServer({ name: 'messengers-gate', version: '1.11.2' });
+const server = new McpServer({ name: 'messengers-gate', version: '1.11.4' });
 
 server.registerTool('bale_read_chat', {
   title: 'Read a Bale chat (needs approval)',
