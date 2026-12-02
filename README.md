@@ -9,7 +9,7 @@ Writing, also approval-gated, one approval per action:
 | `message_draft` | puts the text in a chat's compose box as an unsent draft | Telegram |
 | `message_read_draft` | reads the draft saved in a chat | Telegram |
 | `message_send` | sends one message | Telegram, Bale, WhatsApp, SMS (existing conversations; sent by the phone and charged as usual) |
-| `message_send_file` | sends one file or photo from the Mac, with an optional caption | Telegram |
+| `message_send_file` | sends one file or photo from the Mac, with an optional caption | Telegram, Bale, WhatsApp |
 
 For drafts and sending the approval window shows the chosen chat and the exact text, read-only; the gate types exactly that text, checks the compose box matches it before sending, and confirms the sent message in the chat. The Bale and Google Messages web clients keep no drafts between sessions, and WhatsApp Web keeps them only in the gate's own hidden browser (not on the phone), so these support sending only. SMS conversations with a sender ID (banks, services) cannot be replied to.
 
@@ -37,19 +37,19 @@ Note: opening a chat in Bale web may mark its messages as seen. Google Messages 
 
 ## Requirements
 
-macOS 13+, Google Chrome, Node.js 20+.
+macOS 13+ and Google Chrome (Node.js is bundled in the app). Running from source needs Node.js 20+.
 Building the DMG needs Xcode command line tools.
 
 ## Install
 
-1. Open `MessengersGate-<version>.dmg` and drag **Messengers Gate** to Applications.
-2. Open the app and choose **ورود به بله (اسکن QR)**: scan the QR code in the Chrome window, wait for your chats, close the window.
-3. For Telegram, choose **ورود به تلگرام (اسکن QR)**: on the phone open Telegram > Settings > Devices > Link Desktop Device, scan the code, wait for your chats, close the window.
-4. For WhatsApp, choose **ورود به واتس‌اپ (اسکن QR)**: on the phone open WhatsApp > Settings > Linked devices > Link a device, scan the code, wait for your chats, close the window.
-5. For SMS, choose **ورود به پیامک (Google Messages)**: sign in with Google or scan the QR code with the phone (Messages > Device pairing), wait for the conversations, then quit that Chrome with ⌘Q.
-6. Open the app again and choose **ثبت در Claude Code** (or run `claude mcp add -s user messengers-gate -- "/Applications/Messengers Gate.app/Contents/MacOS/messengers-gate" serve`).
+You need macOS 13+ and [Google Chrome](https://www.google.com/chrome/). Node.js is **not** needed: the app carries its own runtime (Node.js 24 LTS).
 
-The app's executable is also the command-line tool: `"/Applications/Messengers Gate.app/Contents/MacOS/messengers-gate" where|login bale|login telegram|login whatsapp|login gmessages|serve|guard`. It needs Node.js 20+ installed.
+1. Open `MessengersGate-<version>.dmg` and drag **Messengers Gate** to Applications.
+2. Open the app. The DMG is not notarized, so the first time macOS refuses: open **System Settings › Privacy & Security** and click **Open Anyway** (or right-click the app › Open).
+3. On first open the app registers itself with Claude Code (through the `claude` command when installed, otherwise by adding its entry to `~/.claude.json`, keeping a backup). New Claude Code sessions then have the tools. If Chrome is missing, the app says so and opens its download page.
+4. Log in to the messengers you want, from the app's menu (**ورود به بله / تلگرام / واتس‌اپ / پیامک**). You can also skip this: the first time Claude asks for a messenger you are not logged in to, the gate opens its login window by itself and tells Claude what you need to do (scan the QR code, then close the window).
+
+The app's executable is also the command-line tool: `"/Applications/Messengers Gate.app/Contents/MacOS/messengers-gate" where|register|login bale|login telegram|login whatsapp|login gmessages|serve|guard`.
 
 ## Build the DMG
 

@@ -10,6 +10,7 @@
 //            each part's aria-label ends with "... on <Month D, YYYY> at <h:mm AM|PM>."
 //            and incoming ones start with "<sender> said: ".
 import { openGMessages, GM_URL } from './browser.js';
+import { loginNeeded } from '../browser.js';
 
 const LIST_ITEM = 'mws-conversation-list-item';
 
@@ -30,9 +31,11 @@ export async function withGMessages(fn) {
   const { context, page } = await openGMessages({ headless: true });
   try {
     if (!(await waitFor(page, LIST_ITEM, 45000))) {
-      throw new Error(/\/welcome|\/authentication|accounts\.google/.test(page.url())
-        ? 'Google Messages web is not paired. The person must run `messengers-gate login gmessages`.'
-        : 'Google Messages web did not show the conversation list (is the phone online?).');
+      if (!/\/welcome|\/authentication|accounts\.google/.test(page.url())) {
+        throw new Error('Google Messages web did not show the conversation list (is the phone online?).');
+      }
+      await context.close().catch(() => {});
+      throw loginNeeded('gmessages', 'SMS (Google Messages)');
     }
     return await fn(page);
   } finally {

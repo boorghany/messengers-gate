@@ -12,7 +12,8 @@ TITLE="Messengers Gate"
 [[ "${1:-}" == -psn_* ]] && shift
 
 find_node() {
-  for n in "${MESSENGERS_GATE_NODE:-}" /opt/homebrew/bin/node /usr/local/bin/node "$HOME/.volta/bin/node" "$(command -v node 2>/dev/null)"; do
+  # The bundled runtime first; a system Node.js 20+ only as a fallback (e.g. a build without it).
+  for n in "${MESSENGERS_GATE_NODE:-}" "$CONTENTS/Resources/node/node" /opt/homebrew/bin/node /usr/local/bin/node "$HOME/.volta/bin/node" "$(command -v node 2>/dev/null)"; do
     [[ -n "$n" && -x "$n" ]] || continue
     local major; major="$("$n" -p 'process.versions.node.split(".")[0]' 2>/dev/null)" || continue
     [[ "$major" -ge 20 ]] && { echo "$n"; return 0; }
@@ -24,7 +25,7 @@ alert() { osascript -e "display alert \"$TITLE\" message \"$1\"" >/dev/null 2>&1
 
 NODE="$(find_node)" || {
   [[ $# -gt 0 ]] && echo "messengers-gate: Node.js 20 or newer is required" >&2
-  alert "این برنامه به Node.js نسخه‌ی ۲۰ یا بالاتر نیاز دارد. ابتدا Node.js را نصب کنید."
+  alert "محیط اجرای داخلی برنامه پیدا نشد. لطفاً برنامه را دوباره از DMG نصب کنید."
   exit 1
 }
 
@@ -32,9 +33,18 @@ if [[ $# -gt 0 ]]; then
   exec "$NODE" "$CLI" "$@"
 fi
 
-find_claude() {
-  for c in /opt/homebrew/bin/claude /usr/local/bin/claude "$HOME/.local/bin/claude" "$HOME/.claude/local/claude" "$(command -v claude 2>/dev/null)"; do
-    [[ -n "$c" && -x "$c" ]] && { echo "$c"; return 0; }
+# Opened from Finder: make sure Chrome is there and the gate is registered with Claude Code.
+if [[ ! -d "/Applications/Google Chrome.app" && ! -d "$HOME/Applications/Google Chrome.app" ]]; then
+  alert "این برنامه برای باز کردن پیام‌رسان‌ها به Google Chrome نیاز دارد. صفحه‌ی دانلود Chrome باز می‌شود؛ پس از نصب، برنامه را دوباره باز کنید."
+  open "https://www.google.com/chrome/"
+  exit 0
+fi
+REG="$("$NODE" "$CLI" register --if-missing 2>/dev/null)"
+case "$REG" in
+  registered) alert "Messengers Gate در Claude Code ثبت شد. جلسه‌های تازه‌ی Claude Code ابزارهای آن را دارند. حالا از فهرست بعدی وارد پیام‌رسان‌هایتان شوید؛ اگر وارد نشده باشید، هنگام اولین درخواست Claude هم پنجره‌ی ورود خودکار باز می‌شود." ;;
+  failed*) alert "ثبت خودکار در Claude Code انجام نشد. از فهرست بعدی «ثبت در Claude Code» را امتحان کنید." ;;
+esac
+
   done
   return 1
 }
@@ -72,13 +82,10 @@ case "$CHOICE" in
       || alert "ورود به پیامک با خطا روبه‌رو شد. اگر پنجره‌ی دیگری از این برنامه باز است، آن را ببندید و دوباره امتحان کنید."
     ;;
   "$REGISTER")
-    CLAUDE="$(find_claude)" || { alert "فرمان claude پیدا نشد. ابتدا Claude Code را نصب کنید."; exit 1; }
-    "$CLAUDE" mcp remove -s user messengers-gate >/dev/null 2>&1
-    if "$CLAUDE" mcp add -s user messengers-gate -- "$CONTENTS/MacOS/messengers-gate" serve >/dev/null 2>&1; then
-      alert "سرور messengers-gate در Claude Code ثبت شد. در جلسه‌های جدید Claude Code در دسترس است."
-    else
-      alert "ثبت در Claude Code انجام نشد."
-    fi
+    case "$("$NODE" "$CLI" register 2>/dev/null)" in
+      registered) alert "سرور messengers-gate در Claude Code ثبت شد. در جلسه‌های جدید Claude Code در دسترس است." ;;
+      *) alert "ثبت در Claude Code انجام نشد. Claude Code را نصب کنید و دوباره امتحان کنید." ;;
+    esac
     ;;
   "$FOLDER")
     DATA="$("$NODE" -e 'import("'"$CONTENTS"'/Resources/app/src/paths.js").then(p=>{p.ensureDataDir();console.log(p.DATA_DIR)})')"

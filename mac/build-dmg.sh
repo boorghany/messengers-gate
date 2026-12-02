@@ -18,6 +18,23 @@ cp -R bin src package.json package-lock.json README.md LICENSE "$PAYLOAD/"
 rm -f "$PAYLOAD/bin/messengers-gate-approve" "$PAYLOAD/src/approve.swift"
 (cd "$PAYLOAD" && npm ci --omit=dev --ignore-scripts --no-audit --no-fund --loglevel=error)
 
+echo "== node runtime (bundled, so users need no Node.js)"
+# Official builds from nodejs.org, checked against SHASUMS256.txt, merged into one universal binary.
+NODE_VERSION="v24.22.3"
+CACHE="$ROOT/.cache/node-$NODE_VERSION"
+mkdir -p "$CACHE"
+[[ -f "$CACHE/SHASUMS256.txt" ]] || curl -fsSL "https://nodejs.org/dist/$NODE_VERSION/SHASUMS256.txt" -o "$CACHE/SHASUMS256.txt"
+for arch in arm64 x64; do
+  tgz="node-$NODE_VERSION-darwin-$arch.tar.gz"
+  [[ -f "$CACHE/$tgz" ]] || curl -fsSL "https://nodejs.org/dist/$NODE_VERSION/$tgz" -o "$CACHE/$tgz"
+  (cd "$CACHE" && grep " $tgz\$" SHASUMS256.txt | shasum -a 256 -c - >/dev/null) || { echo "checksum mismatch: $tgz" >&2; rm -f "$CACHE/$tgz"; exit 1; }
+  tar -xzf "$CACHE/$tgz" -C "$CACHE" "node-$NODE_VERSION-darwin-$arch/bin/node" "node-$NODE_VERSION-darwin-$arch/LICENSE"
+done
+mkdir -p "$RES/node"
+lipo -create "$CACHE/node-$NODE_VERSION-darwin-arm64/bin/node" "$CACHE/node-$NODE_VERSION-darwin-x64/bin/node" -output "$RES/node/node"
+cp "$CACHE/node-$NODE_VERSION-darwin-arm64/LICENSE" "$RES/node/LICENSE"
+chmod 755 "$RES/node/node"
+
 echo "== approval helper"
 swiftc -O src/approve.swift -o "$PAYLOAD/bin/messengers-gate-approve"
 

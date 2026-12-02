@@ -13,7 +13,7 @@ import { execFile } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
 import path from 'node:path';
 import { APPROVE_BIN, LOG_DIR, loadConfig } from './paths.js';
-import { withBale, listChats, readChat, fetchPhotos, sendMessage as baleSend } from './bale/scraper.js';
+import { withBale, listChats, readChat, fetchPhotos, sendMessage as baleSend, sendFile as baleSendFile } from './bale/scraper.js';
 import * as sms from './gmessages/scraper.js';
 import * as tg from './telegram/scraper.js';
 import * as wa from './whatsapp/scraper.js';
@@ -69,7 +69,7 @@ const serial = (fn) => { const p = busy.then(fn, fn); busy = p.catch(() => {}); 
 const fmt = (d) => d.toLocaleString('sv-SE', { timeZone: 'Asia/Tehran' }).slice(0, 16);
 const text = (t, isError = false) => ({ ...(isError ? { isError } : {}), content: [{ type: 'text', text: t }] });
 
-const server = new McpServer({ name: 'messengers-gate', version: '1.10.1' });
+const server = new McpServer({ name: 'messengers-gate', version: '1.11.0' });
 
 server.registerTool('bale_read_chat', {
   title: 'Read a Bale chat (needs approval)',
@@ -326,9 +326,9 @@ const WRITERS = {
     readDraft: async (page, chat) => (await tg.readDraft(page, chat.key)),
     draft: tg.writeDraft, send: tg.sendMessage, sendFile: tg.sendFile },
   // Bale web keeps no drafts between sessions, so Bale supports sending only.
-  bale: { label: 'بله', with: withBale, list: listChats, send: baleSend },
+  bale: { label: 'بله', with: withBale, list: listChats, send: baleSend, sendFile: baleSendFile },
   // WhatsApp Web keeps drafts only inside this hidden profile (not on the phone), so: sending only.
-  whatsapp: { label: 'واتس‌اپ', with: wa.withWhatsApp, list: wa.listChats, send: wa.sendMessage },
+  whatsapp: { label: 'واتس‌اپ', with: wa.withWhatsApp, list: wa.listChats, send: wa.sendMessage, sendFile: wa.sendFile },
   // Google Messages for web keeps no drafts between sessions either: sending only.
   sms: { label: 'پیامک', with: sms.withGMessages, send: sms.sendMessage,
     list: (page, hints) => sms.listChats(page, { max: CONFIG.smsMaxConversations,

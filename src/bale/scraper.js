@@ -11,6 +11,7 @@
 //   the full photo lands in Cache Storage "Photos" at /anbari/Photos/<fileId> once the
 //   message is shown (or clicked); message rows carry data-date=<date ms>.
 import { openBale } from './browser.js';
+import { looksLoggedOut, loginNeeded } from '../browser.js';
 
 export async function withBale(fn) {
   let context;
@@ -25,7 +26,11 @@ export async function withBale(fn) {
   try {
     const page = context.pages()[0];
     const ready = await page.waitForSelector('[data-dialog-key]', { timeout: 30000 }).then(() => true, () => false);
-    if (!ready) throw new Error('Bale web is not logged in. The person must run `messengers-gate login bale`.');
+    if (!ready) {
+      if (!(await looksLoggedOut(page, 'bale'))) throw new Error('Bale web did not show the chat list (slow network?). Try again shortly.');
+      await context.close().catch(() => {});
+      throw loginNeeded('bale', 'Bale');
+    }
     return await fn(page);
   } finally {
     await context.close().catch(() => {});
@@ -241,6 +246,52 @@ export async function sendMessage(page, chat, text) {
       return rows.some((r) => r.data?.isOut && r.date >= args.since - 60000
         && (r.data?.message?.textMessage?.text ?? '').trim() === args.text.trim());
     })()`), { key, since: startedAt, text });
+    if (found) { await page.waitForTimeout(1500); return { sent: true }; }
+  }
+  return { sent: false };
+}
+
+/**
+ * Sends one file (the gate's private snapshot at `file.copy`) with an optional caption, through the
+ * chat's file input and Bale's "ارسال فایل" dialog, and confirms the uploaded message in the local
+ * database (same name and size, with a server file id).
+ */
+export async function sendFile(page, chat, file, caption = '') {
+  const key = chat.key;
+  if (!/^\d+$/.test(key)) throw new Error('bad chat key');
+  await page.goto(`https://web.bale.ai/chat?uid=${key}`, { waitUntil: 'domcontentloaded' });
+  await page.locator('#editable-message-text').waitFor({ timeout: 30000 });
+  await page.waitForTimeout(2000);
+  const startedAt = Date.now();
+  await page.locator('input[type=file]').first().setInputFiles(file.copy);
+  const modal = page.locator('.ReactModal__Overlay').filter({ has: page.locator('[data-testid="confirm-button"]') }).first();
+  await modal.waitFor({ timeout: 20000 });
+  const cancel = () => modal.locator('button[aria-label="انصراف"]').first().click().catch(() => {});
+  try {
+    if (!(await modal.innerText()).includes(file.name)) throw new Error('The send window does not show the approved file; nothing was sent.');
+    if (caption) {
+      const box = modal.locator('textarea').first();
+      await box.fill(caption);
+      if ((await box.inputValue()).trim() !== caption.trim()) throw new Error('The caption does not match the approved text; nothing was sent.');
+    }
+  } catch (e) {
+    await cancel();
+    throw e;
+  }
+  await modal.locator('[data-testid="confirm-button"]').first().click();
+
+  const deadline = Date.now() + Math.min(600_000, 30_000 + Math.ceil(file.size / 50_000) * 1000);
+  while (Date.now() < deadline) {
+    await page.waitForTimeout(1000);
+    const found = await page.evaluate(new Function('args', `return (async () => {${IDB_HELPERS}
+      const q = await open('query-db');
+      const rows = q.objectStoreNames.contains('peer_' + args.key) ? await all(q, 'peer_' + args.key) : [];
+      q.close();
+      return rows.some((r) => {
+        const d = r.data?.message?.documentMessage;
+        return r.data?.isOut && r.date >= args.since - 60000 && d && d.fileId && d.name === args.name && d.fileSize === args.size;
+      });
+    })()`), { key, since: startedAt, name: file.name, size: file.size });
     if (found) { await page.waitForTimeout(1500); return { sent: true }; }
   }
   return { sent: false };

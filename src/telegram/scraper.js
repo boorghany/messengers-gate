@@ -9,6 +9,7 @@
 //             .is-out / .is-in, .service for service lines; text in [data-message-text-source].
 //   compose:  .input-message-input[contenteditable] (ProseMirror), send button .btn-send.
 import { openTelegram, TG_URL } from './browser.js';
+import { looksLoggedOut, loginNeeded } from '../browser.js';
 
 const DB = 'tweb-account-1';
 
@@ -16,7 +17,11 @@ export async function withTelegram(fn) {
   const { context, page } = await openTelegram({ headless: true });
   try {
     const ready = await page.waitForSelector('.chatlist-chat', { timeout: 40000 }).then(() => true, () => false);
-    if (!ready) throw new Error('Telegram Web is not logged in. The person must run `messengers-gate login telegram`.');
+    if (!ready) {
+      if (!(await looksLoggedOut(page, 'telegram'))) throw new Error('Telegram Web did not show the chat list (slow network?). Try again shortly.');
+      await context.close().catch(() => {});
+      throw loginNeeded('telegram', 'Telegram');
+    }
     return await fn(page);
   } finally {
     await context.close().catch(() => {});
