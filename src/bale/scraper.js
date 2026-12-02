@@ -278,21 +278,58 @@ export async function sendFile(page, chat, file, caption = '') {
     await cancel();
     throw e;
   }
+  // Watch the upload itself: closing the browser while it runs cancels it (the message then stays
+  // "pending" in Bale and never reaches the chat), so keep waiting as long as bytes keep going out.
+  const up = { posts: 0, bytes: 0, failed: 0, codes: {}, last: Date.now() };
+  const onReq = (r) => {
+    if (!['POST', 'PUT'].includes(r.method())) return;
+    up.posts++;
+    up.bytes += r.postDataBuffer()?.length ?? 0;
+    up.last = Date.now();
+  };
+  const onDone = async (r) => {
+    if (!['POST', 'PUT'].includes(r.method())) return;
+    const c = (await r.response().catch(() => null))?.status() ?? '?';
+    up.codes[c] = (up.codes[c] ?? 0) + 1;
+    up.last = Date.now();
+  };
+  const onFail = (r) => { if (['POST', 'PUT'].includes(r.method())) up.failed++; };
+  page.on('request', onReq);
+  page.on('requestfinished', onDone);
+  page.on('requestfailed', onFail);
   await modal.locator('[data-testid="confirm-button"]').first().click();
 
-  const deadline = Date.now() + Math.min(600_000, 30_000 + Math.ceil(file.size / 50_000) * 1000);
-  while (Date.now() < deadline) {
-    await page.waitForTimeout(1000);
-    const found = await page.evaluate(new Function('args', `return (async () => {${IDB_HELPERS}
-      const q = await open('query-db');
-      const rows = q.objectStoreNames.contains('peer_' + args.key) ? await all(q, 'peer_' + args.key) : [];
-      q.close();
-      return rows.some((r) => {
-        const d = r.data?.message?.documentMessage;
-        return r.data?.isOut && r.date >= args.since - 60000 && d && d.fileId && d.name === args.name && d.fileSize === args.size;
-      });
-    })()`), { key, since: startedAt, name: file.name, size: file.size });
-    if (found) { await page.waitForTimeout(1500); return { sent: true }; }
+  const t0 = Date.now();
+  const STALL = 120_000;              // no upload traffic for this long = stalled
+  const CAP = 20 * 60_000;            // never wait longer than this in total
+  let state = null;
+  try {
+    while (Date.now() - t0 < CAP && Date.now() - up.last < STALL) {
+      await page.waitForTimeout(2000);
+      const found = await page.evaluate(new Function('args', `return (async () => {${IDB_HELPERS}
+        const q = await open('query-db');
+        const rows = q.objectStoreNames.contains('peer_' + args.key) ? await all(q, 'peer_' + args.key) : [];
+        q.close();
+        const m = rows.find((r) => {
+          const d = r.data?.message?.documentMessage;
+          return r.data?.isOut && r.date >= args.since - 60000 && d && d.name === args.name && d.fileSize === args.size;
+        });
+        return m ? { state: m.data.state ?? null, fileId: !!m.data.message.documentMessage.fileId } : null;
+      })()`), { key, since: startedAt, name: file.name, size: file.size });
+      state = found;
+      if (found?.fileId) { await page.waitForTimeout(1500); return { sent: true }; }
+    }
+  } finally {
+    page.off('request', onReq);
+    page.off('requestfinished', onDone);
+    page.off('requestfailed', onFail);
   }
-  return { sent: false };
+  const secs = Math.round((Date.now() - t0) / 1000);
+  const why = Date.now() - t0 >= CAP ? `still uploading after ${Math.round(CAP / 60000)} minutes`
+    : `no upload traffic for ${STALL / 1000} s`;
+  return {
+    sent: false,
+    detail: `${why}; ${up.posts} upload requests, ${Math.round(up.bytes / 1024)} KB of ${Math.round(file.size / 1024)} KB sent in ${secs} s, `
+      + `responses ${JSON.stringify(up.codes)}, ${up.failed} failed; message ${state ? `in chat (state ${state.state}, no server file yet)` : 'not in chat'}`,
+  };
 }

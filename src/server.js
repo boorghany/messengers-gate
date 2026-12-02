@@ -69,7 +69,7 @@ const serial = (fn) => { const p = busy.then(fn, fn); busy = p.catch(() => {}); 
 const fmt = (d) => d.toLocaleString('sv-SE', { timeZone: 'Asia/Tehran' }).slice(0, 16);
 const text = (t, isError = false) => ({ ...(isError ? { isError } : {}), content: [{ type: 'text', text: t }] });
 
-const server = new McpServer({ name: 'messengers-gate', version: '1.11.1' });
+const server = new McpServer({ name: 'messengers-gate', version: '1.11.2' });
 
 server.registerTool('bale_read_chat', {
   title: 'Read a Bale chat (needs approval)',
@@ -481,10 +481,10 @@ server.registerTool('message_send_file', {
       const decision = await askApproval(m.label, who, candidates, { reason, action: 'sendfile', text: caption, file });
       if (!decision.approved) { log({ decision: 'denied', why: decision.why }); return text(`Not sent: request denied (${decision.why}). Do not retry unless the person asks you to.`); }
       const r = await m.sendFile(page, decision.chat, file, caption);
-      log({ chosen: decision.chat.title, decision: 'approved', sent: r.sent });
+      log({ chosen: decision.chat.title, decision: 'approved', sent: r.sent, ...(r.detail ? { detail: r.detail } : {}) });
       return text(r.sent
         ? `Sent "${file.name}" (${fmtSize(file.size)}, SHA-256 ${file.sha256}) to "${decision.chat.title}" at ${fmt(new Date())} Tehran time.`
-        : `The file was submitted in "${decision.chat.title}", but the finished upload could not be confirmed in the chat. Ask the person to check before trying again.`);
+        : `The file was submitted in "${decision.chat.title}", but the finished upload could not be confirmed in the chat${r.detail ? ` (${r.detail})` : ''}. Ask the person to check before trying again.`);
     });
   } catch (e) {
     log({ error: String(e.message ?? e) });
