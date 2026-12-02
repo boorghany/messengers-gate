@@ -218,6 +218,19 @@ export async function sendMessage(page, chat, text) {
 }
 
 /**
+ * Telegram shortens long file names in the middle ("YetAnotherCallBl…17-hardened.a"), so a shown name
+ * matches when it is the whole name, or its pieces around "…" are a prefix and a later part of it.
+ * Runs in the page too, so it must stay self-contained.
+ */
+export function shownNameMatches(shown, name) {
+  shown = String(shown ?? '').trim();
+  if (shown === name) return true;
+  const parts = shown.split('…');
+  if (parts.length !== 2 || parts[0].length < 4 || !name.startsWith(parts[0])) return false;
+  return parts[1] === '' || name.indexOf(parts[1], parts[0].length) >= 0;
+}
+
+/**
  * Sends one file (the gate's private snapshot at `file.copy`) with an optional caption.
  * kind 'photo'/'video' goes through "Photo or Video" (shown as media), anything else through
  * "Document" (sent as a file, unchanged). Confirms the uploaded outgoing message appeared.
@@ -241,7 +254,7 @@ export async function sendFile(page, chat, file, caption = '') {
   await popup.waitFor({ timeout: 20000 });
   try {
     const docs = await popup.locator('.document-name').allTextContents();
-    if (!asMedia && !(docs.length === 1 && docs[0].trim() === file.name)) {
+    if (!asMedia && !(docs.length === 1 && shownNameMatches(docs[0], file.name))) {
       throw new Error('The send window does not show exactly the approved file; nothing was sent.');
     }
     if (caption) {
@@ -265,11 +278,13 @@ export async function sendFile(page, chat, file, caption = '') {
   // Uploads take a while: allow ~50 KB/s on top of a base, at most 10 minutes. A bubble gets an
   // integer message id only once the upload is done and the server accepted it.
   const timeout = Math.min(600_000, 30_000 + Math.ceil(file.size / 50_000) * 1000);
-  const ok = await page.waitForFunction(({ before, name, asMedia }) => [...document.querySelectorAll('.bubble.is-out[data-mid]')]
-    .some((b) => !before.includes(b.dataset.mid) && Number.isInteger(Number(b.dataset.mid))
-      && (asMedia ? !!b.querySelector('.media-photo, video, .media-video, .attachment')
-        : (b.querySelector('.document-name')?.textContent ?? '').trim() === name)),
-  { before: [...before], name: file.name, asMedia }, { timeout, polling: 1000 }).then(() => true, () => false);
+  const ok = await page.waitForFunction(({ before, name, asMedia, matcher }) => {
+    const matches = new Function('return ' + matcher)();
+    return [...document.querySelectorAll('.bubble.is-out[data-mid]')]
+      .some((b) => !before.includes(b.dataset.mid) && Number.isInteger(Number(b.dataset.mid))
+        && (asMedia ? !!b.querySelector('.media-photo, video, .media-video, .attachment')
+          : matches(b.querySelector('.document-name')?.textContent, name)));
+  }, { before: [...before], name: file.name, asMedia, matcher: shownNameMatches.toString() }, { timeout, polling: 1000 }).then(() => true, () => false);
   await page.waitForTimeout(2000);   // let the client finish syncing before the browser closes
   return { sent: ok };
 }

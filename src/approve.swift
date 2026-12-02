@@ -10,7 +10,8 @@
 // read) or {"approved":false,"why":"..."}. For draft/send the text is shown read-only: it cannot be edited here,
 // so what is approved is exactly what the gate writes.
 // With --photos 1 a checkbox (on by default) lets the person decide whether photos are sent too.
-// Return/Esc, closing, "none of these" or no answer before the timeout all mean deny.
+// The approve button is drawn blue (accent) but has no key equivalent, so it needs a click; Return does
+// nothing. Esc, the deny button, closing, "none of these" or no answer before the timeout all mean deny.
 
 import AppKit
 
@@ -192,9 +193,14 @@ DispatchQueue.main.async {
         .appendingPathComponent("AppIcon.icns")
     if let icon = NSImage(contentsOf: icns) { alert.icon = icon }
     alert.accessoryView = stack
-    alert.addButton(withTitle: "رد")       // first = default (Return) = safe choice
-    alert.addButton(withTitle: sending ? "ارسال" : action == "draft" ? "ذخیره‌ی پیش‌نویس" : "تأیید")
+    let deny = alert.addButton(withTitle: "رد")
+    let approve = alert.addButton(withTitle: sending ? "ارسال" : action == "draft" ? "ذخیره‌ی پیش‌نویس" : "تأیید")
     for b in alert.buttons { b.font = NSFont.systemFont(ofSize: 15); b.controlSize = .large }
+    // Approve looks primary (blue) but only a click triggers it; deny keeps Esc, and Return is unbound.
+    deny.keyEquivalent = "\u{1b}"
+    approve.keyEquivalent = ""
+    approve.bezelColor = .controlAccentColor
+    approve.contentTintColor = .white
     alert.window.level = .floating
     alert.window.contentView?.userInterfaceLayoutDirection = .rightToLeft
 

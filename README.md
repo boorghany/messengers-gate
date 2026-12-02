@@ -19,7 +19,7 @@ Claude never gets a messenger session or your contact list. It gets MCP tools su
 
 1. Claude asks with an approximate name ("Ali from work", "vahid", «خانواده»), a look-back window in minutes and a reason.
 2. messengers-gate matches the name **locally** against your chats (Persian/Arabic letter variants, half-spaces, Finglish ↔ Persian script) and shows you the best matches.
-3. A short native macOS window shows Claude's reason, the best-matching chat and the time window. You can pick another match (or "none"), shorten or lengthen the window (up to `maxMinutes`), and click Approve. If Claude also asked for photos, a checkbox (on by default) decides whether the photos in that window are sent too. Return / Esc means **deny**; no answer in 2 minutes means deny.
+3. A short native macOS window shows Claude's reason, the best-matching chat and the time window. You can pick another match (or "none"), shorten or lengthen the window (up to `maxMinutes`), and click Approve. If Claude also asked for photos, a checkbox (on by default) decides whether the photos in that window are sent too. The approve button is blue but needs a mouse click (Return does nothing); Esc means **deny**; no answer in 2 minutes means deny.
 4. Only messages of that chat inside the approved window are returned, as text. One-time codes and card numbers are masked. Photos are returned as images only when you left the photos box ticked (newest `maxPhotos`); they are not masked.
 5. Every request is written to an audit log (chat, window, reason, decision; no message text).
 
