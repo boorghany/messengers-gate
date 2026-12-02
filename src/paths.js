@@ -27,6 +27,8 @@ export const DEFAULT_CONFIG = {
   maxCandidates: 8,          // chats shown in the approval window
   maxPhotos: 10,             // photos returned per request (newest first)
   smsMaxConversations: 400,  // Google Messages conversations searched for a name (newest first)
+  maxFileMB: 200,            // largest file message_send_file may send
+  blockedPaths: [],          // extra folders whose files are never sent (on top of the built-in list)
 };
 
 export function ensureDataDir() {

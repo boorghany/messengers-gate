@@ -4,6 +4,8 @@
 //        read:      [--action read] --minutes <n> [--photos 1]
 //        draft/send: --action draft|send --text <exact message text>
 //        readdraft:  --action readdraft
+//        sendfile:   --action sendfile --file-name <n> --file-path <real path> --file-size <text> --file-sha <hex>
+//                    --file-kind photo|video|document [--preview <image path>] [--text <caption>]
 // Prints one JSON line: {"approved":true,"minutes":N,"candidate":i,"photos":bool} (minutes/photos only for
 // read) or {"approved":false,"why":"..."}. For draft/send the text is shown read-only: it cannot be edited here,
 // so what is approved is exactly what the gate writes.
@@ -42,8 +44,15 @@ let action = arg("--action") ?? "read"
 let messageText = arg("--text") ?? ""
 let requested = Int(arg("--minutes") ?? "") ?? 0
 let maxMinutes = max(Int(arg("--max-minutes") ?? "") ?? requested, requested)
-guard let hint = arg("--chat"), ["read", "draft", "send", "readdraft"].contains(action),
-      action != "read" || requested > 0, !["draft", "send"].contains(action) || !messageText.isEmpty else {
+let fileName = arg("--file-name") ?? ""
+let filePath = arg("--file-path") ?? ""
+let fileSize = arg("--file-size") ?? ""
+let fileSha = arg("--file-sha") ?? ""
+let fileKind = arg("--file-kind") ?? "document"
+let previewPath = arg("--preview")
+guard let hint = arg("--chat"), ["read", "draft", "send", "readdraft", "sendfile"].contains(action),
+      action != "read" || requested > 0, !["draft", "send"].contains(action) || !messageText.isEmpty,
+      action != "sendfile" || (!fileName.isEmpty && !filePath.isEmpty && fileSha.count == 64) else {
     emit(["approved": false, "why": "bad arguments"])
 }
 let reason = arg("--reason") ?? ""
@@ -99,14 +108,43 @@ DispatchQueue.main.async {
     let windowPopup = popup(choices.map { fmtMinutes($0) + " اخیر" })
     windowPopup.selectItem(at: choices.firstIndex(of: requested) ?? 0)
 
-    let titles = ["read": "خواندن پیام‌های", "readdraft": "خواندن پیش‌نویس در", "draft": "نوشتن پیش‌نویس در", "send": "ارسال پیام در"]
+    let titles = ["read": "خواندن پیام‌های", "readdraft": "خواندن پیش‌نویس در", "draft": "نوشتن پیش‌نویس در", "send": "ارسال پیام در",
+                  "sendfile": "ارسال فایل در"]
     var rows: [NSView] = [label("\u{200F}درخواست Claude برای \(titles[action]!) \(messenger)", font: .boldSystemFont(ofSize: 18))]
     if !reason.isEmpty { rows.append(label(reason, color: .secondaryLabelColor)) }
-    if action == "send" || action == "draft" { rows.append(label(action == "send" ? "گیرنده:" : "گفتگو:", font: .boldSystemFont(ofSize: 15))) }
+    let sending = action == "send" || action == "sendfile"
+    if sending || action == "draft" { rows.append(label(sending ? "گیرنده:" : "گفتگو:", font: .boldSystemFont(ofSize: 15))) }
     rows.append(chatPopup)
     if action == "read" { rows.append(windowPopup) }
-    if action == "send" || action == "draft" {
-        rows.append(label(action == "send" ? "متنی که ارسال می‌شود:" : "متن پیش‌نویس:", font: .boldSystemFont(ofSize: 15)))
+    if action == "sendfile" {
+        let kinds = ["photo": "عکسی", "video": "ویدیویی", "document": "فایلی"]
+        rows.append(label("\(kinds[fileKind] ?? "فایلی") که ارسال می‌شود:", font: .boldSystemFont(ofSize: 15)))
+        // File names and paths are left-to-right; show them in their own LTR labels.
+        for (text, font) in [(fileName, NSFont.boldSystemFont(ofSize: 15)), (filePath, NSFont.systemFont(ofSize: 12))] {
+            let l = label(text, font: font, color: font.pointSize < 13 ? .secondaryLabelColor : .labelColor)
+            l.alignment = .left
+            l.baseWritingDirection = .leftToRight
+            l.lineBreakMode = .byCharWrapping
+            rows.append(l)
+        }
+        rows.append(label("\u{200F}حجم: \u{2066}\(fileSize)\u{2069}"))
+        let sha = label("SHA-256: " + String(fileSha.prefix(16)) + "…", font: .monospacedSystemFont(ofSize: 12, weight: .regular),
+                        color: .secondaryLabelColor)
+        sha.alignment = .left
+        sha.baseWritingDirection = .leftToRight
+        rows.append(sha)
+        if let p = previewPath, let img = NSImage(contentsOfFile: p), img.size.width > 0 {
+            let h = min(200, width * img.size.height / img.size.width)
+            let iv = NSImageView(image: img)
+            iv.imageScaling = .scaleProportionallyUpOrDown
+            iv.widthAnchor.constraint(equalToConstant: width).isActive = true
+            iv.heightAnchor.constraint(equalToConstant: h).isActive = true
+            rows.append(iv)
+        }
+    }
+    if action == "send" || action == "draft" || (action == "sendfile" && !messageText.isEmpty) {
+        rows.append(label(action == "send" ? "متنی که ارسال می‌شود:" : action == "sendfile" ? "توضیح همراه فایل:" : "متن پیش‌نویس:",
+                          font: .boldSystemFont(ofSize: 15)))
         let tv = NSTextView(frame: NSRect(x: 0, y: 0, width: width - 4, height: 10))
         tv.string = messageText
         tv.font = bodyFont
@@ -155,7 +193,7 @@ DispatchQueue.main.async {
     if let icon = NSImage(contentsOf: icns) { alert.icon = icon }
     alert.accessoryView = stack
     alert.addButton(withTitle: "رد")       // first = default (Return) = safe choice
-    alert.addButton(withTitle: action == "send" ? "ارسال" : action == "draft" ? "ذخیره‌ی پیش‌نویس" : "تأیید")
+    alert.addButton(withTitle: sending ? "ارسال" : action == "draft" ? "ذخیره‌ی پیش‌نویس" : "تأیید")
     for b in alert.buttons { b.font = NSFont.systemFont(ofSize: 15); b.controlSize = .large }
     alert.window.level = .floating
     alert.window.contentView?.userInterfaceLayoutDirection = .rightToLeft

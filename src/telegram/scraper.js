@@ -216,3 +216,60 @@ export async function sendMessage(page, chat, text) {
   await page.waitForTimeout(1500);   // let the client finish syncing before the browser closes
   return { sent: ok };
 }
+
+/**
+ * Sends one file (the gate's private snapshot at `file.copy`) with an optional caption.
+ * kind 'photo'/'video' goes through "Photo or Video" (shown as media), anything else through
+ * "Document" (sent as a file, unchanged). Confirms the uploaded outgoing message appeared.
+ */
+export async function sendFile(page, chat, file, caption = '') {
+  await openChat(page, chat);
+  const before = new Set(await page.$$eval('.bubble.is-out[data-mid]', (bs) => bs.map((b) => b.dataset.mid)));
+  const asMedia = file.kind === 'photo' || file.kind === 'video';
+
+  await page.locator('.attach-file').first().click();
+  const items = page.locator('.btn-menu-item >> visible=true');
+  await items.first().waitFor({ timeout: 10000 });
+  // Pick the menu item by label (English or Persian UI); fall back to its usual position.
+  const labels = (await items.allTextContents()).map((t) => t.trim());
+  let idx = labels.findIndex((t) => (asMedia ? /photo|video|عکس|ویدیو/i : /document|file|فایل|سند/i).test(t));
+  if (idx < 0) idx = asMedia ? 0 : 1;
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser', { timeout: 10000 }), items.nth(idx).click()]);
+  await chooser.setFiles(file.copy);
+
+  const popup = page.locator('.popup-new-media.active');
+  await popup.waitFor({ timeout: 20000 });
+  try {
+    const docs = await popup.locator('.document-name').allTextContents();
+    if (!asMedia && !(docs.length === 1 && docs[0].trim() === file.name)) {
+      throw new Error('The send window does not show exactly the approved file; nothing was sent.');
+    }
+    if (caption) {
+      const input = popup.locator('.input-message-input[contenteditable="true"]').first();
+      await input.click();
+      const lines = caption.split('\n');
+      for (let i = 0; i < lines.length; i++) {
+        if (i) await page.keyboard.press('Shift+Enter');
+        if (lines[i]) await page.keyboard.insertText(lines[i]);
+      }
+      await page.waitForTimeout(400);
+      const typed = (await input.innerText()).replace(/ /g, ' ').trim();
+      if (typed !== caption.trim()) throw new Error('The caption does not match the approved text; nothing was sent.');
+    }
+  } catch (e) {
+    await page.keyboard.press('Escape').catch(() => {});
+    throw e;
+  }
+  await popup.locator('.simple-message-input-confirm, .btn-primary').first().click();
+
+  // Uploads take a while: allow ~50 KB/s on top of a base, at most 10 minutes. A bubble gets an
+  // integer message id only once the upload is done and the server accepted it.
+  const timeout = Math.min(600_000, 30_000 + Math.ceil(file.size / 50_000) * 1000);
+  const ok = await page.waitForFunction(({ before, name, asMedia }) => [...document.querySelectorAll('.bubble.is-out[data-mid]')]
+    .some((b) => !before.includes(b.dataset.mid) && Number.isInteger(Number(b.dataset.mid))
+      && (asMedia ? !!b.querySelector('.media-photo, video, .media-video, .attachment')
+        : (b.querySelector('.document-name')?.textContent ?? '').trim() === name)),
+  { before: [...before], name: file.name, asMedia }, { timeout, polling: 1000 }).then(() => true, () => false);
+  await page.waitForTimeout(2000);   // let the client finish syncing before the browser closes
+  return { sent: ok };
+}
