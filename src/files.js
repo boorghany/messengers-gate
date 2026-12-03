@@ -32,6 +32,17 @@ export function fileKind(name) {
  * Validates `requested` and copies it into a private temp folder.
  * Returns {name, realPath, size, sha256, kind, copy, cleanup()}; throws with a reason the caller may show.
  */
+// File types a messenger itself refuses. Bale blocks APK files: the upload stays pending in Bale web and the
+// file never reaches the recipient, so the gate refuses them before anyone is asked.
+const MESSENGER_REFUSES = {
+  bale: [{ test: /\.apk$/i, why: 'Bale does not allow sending APK files (the upload stays pending and never reaches the recipient). Send it on Telegram or WhatsApp instead.' }],
+};
+
+/** Why `messenger` cannot take a file named `name`, or null when it can. */
+export function messengerRefuses(messenger, name) {
+  return (MESSENGER_REFUSES[messenger] ?? []).find((r) => r.test.test(name))?.why ?? null;
+}
+
 export function prepareFile(requested, { maxFileMB, blockedPaths = [] }) {
   if (typeof requested !== 'string' || !path.isAbsolute(requested)) throw new Error('The file path must be absolute.');
   let real;
