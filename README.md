@@ -10,10 +10,13 @@ Writing, also approval-gated, one approval per action:
 | `message_read_draft` | reads the draft saved in a chat | Telegram |
 | `message_send` | sends one message | Telegram, Bale, WhatsApp, SMS (existing conversations; sent by the phone and charged as usual) |
 | `message_send_file` | sends one file or photo from the Mac, with an optional caption | Telegram, Bale, WhatsApp |
+| `message_send_files` | sends 2 to `maxBatchFiles` files to one chat, in order, after **one** approval | Telegram, Bale, WhatsApp |
 
 For drafts and sending the approval window shows the chosen chat and the exact text, read-only; the gate types exactly that text, checks the compose box matches it before sending, and confirms the sent message in the chat. The Bale and Google Messages web clients keep no drafts between sessions, and WhatsApp Web keeps them only in the gate's own hidden browser (not on the phone), so these support sending only. SMS conversations with a sender ID (banks, services) cannot be replied to.
 
 For files, the gate first copies the file into a private snapshot (`tmp/` in the data folder, deleted afterwards) and computes its SHA-256. The approval window shows the recipient, the file name, its real path (symlinks resolved), size, the start of the SHA-256, a preview for photos, and the caption, all read-only; only that snapshot is uploaded, so changing or swapping the original after the window opened has no effect. Images and videos are sent as media, anything else as a document (`as: "document"` sends media uncompressed). Files over `maxFileMB` and files under credential, keychain, browser or messenger-session folders (and any `blockedPaths`) are refused before you are asked. The gate confirms the finished upload in the chat.
+
+For several files to the same chat (for example the parts of a split recording), `message_send_files` asks once: every file is checked and snapshotted first (if any one is refused, nothing is sent and you are not asked), and the window shows the recipient and a numbered, read-only list of the files in sending order, each with its name, size, real path, the start of its SHA-256 and its caption, plus the total size. After one click the files go one by one; sending stops at the first upload that fails or cannot be confirmed, and Claude is told which files were sent.
 
 Claude never gets a messenger session or your contact list. It gets MCP tools such as `bale_read_chat` and `message_send`, and every call needs **your approval** in a window on the Mac:
 
@@ -66,7 +69,7 @@ npm run build:dmg        # -> build/MessengersGate-<version>.dmg (ad-hoc signed,
 - `telegram/profile/`: the Chrome profile with the Telegram Web session
 - `whatsapp/profile/`: the Chrome profile linked to WhatsApp Web
 - `gmessages/profile/`: the Chrome profile paired with Google Messages for web
-- `config.json`: `maxMinutes` (default 525600, one year; the approval window offers up to this, from minutes to 1, 3, 6, 9 months and a year), `maxMessages` (500), `approvalTimeoutSec` (120), `maxCandidates` (8), `maxPhotos` (10), `smsMaxConversations` (400), `maxFileMB` (200), `blockedPaths` (`[]`; extra folders, `~/` allowed, whose files are never sent)
+- `config.json`: `maxMinutes` (default 525600, one year; the approval window offers up to this, from minutes to 1, 3, 6, 9 months and a year), `maxMessages` (500), `approvalTimeoutSec` (120), `maxCandidates` (8), `maxPhotos` (10), `smsMaxConversations` (400), `maxFileMB` (200), `maxBatchFiles` (20), `blockedPaths` (`[]`; extra folders, `~/` allowed, whose files are never sent)
 - `logs/audit.jsonl`: one line per request (chat, window, reason, decision; for drafts and sends the text length, never the text)
 
 ## Security model (read this)

@@ -28,6 +28,7 @@ export const DEFAULT_CONFIG = {
   maxPhotos: 10,             // photos returned per request (newest first)
   smsMaxConversations: 400,  // Google Messages conversations searched for a name (newest first)
   maxFileMB: 200,            // largest file message_send_file may send
+  maxBatchFiles: 20,         // most files message_send_files may send after one approval
   blockedPaths: [],          // extra folders whose files are never sent (on top of the built-in list)
 };
 

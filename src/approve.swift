@@ -6,6 +6,8 @@
 //        readdraft:  --action readdraft
 //        sendfile:   --action sendfile --file-name <n> --file-path <real path> --file-size <text> --file-sha <hex>
 //                    --file-kind photo|video|document [--preview <image path>] [--text <caption>]
+//        sendfiles:  --action sendfiles --files <json array of {name,path,size,sha,kind,caption}> --total-size <text>
+//                    (one approval for all files, shown as a numbered read-only list in sending order)
 // Prints one JSON line: {"approved":true,"minutes":N,"candidate":i,"photos":bool} (minutes/photos only for
 // read) or {"approved":false,"why":"..."}. For draft/send the text is shown read-only: it cannot be edited here,
 // so what is approved is exactly what the gate writes. A banner on top shows Claude and the messenger with
@@ -52,9 +54,21 @@ let fileSize = arg("--file-size") ?? ""
 let fileSha = arg("--file-sha") ?? ""
 let fileKind = arg("--file-kind") ?? "document"
 let previewPath = arg("--preview")
-guard let hint = arg("--chat"), ["read", "draft", "send", "readdraft", "sendfile"].contains(action),
+let totalSize = arg("--total-size") ?? ""
+struct BatchFile { let name, path, size, sha, caption: String }
+let batch: [BatchFile] = {
+    guard let raw = arg("--files"), let d = raw.data(using: .utf8),
+          let arr = try? JSONSerialization.jsonObject(with: d) as? [[String: Any]] else { return [] }
+    return arr.compactMap { o in
+        guard let n = o["name"] as? String, let p = o["path"] as? String, let s = o["sha"] as? String,
+              !n.isEmpty, !p.isEmpty, s.count == 64 else { return nil }
+        return BatchFile(name: n, path: p, size: o["size"] as? String ?? "", sha: s, caption: o["caption"] as? String ?? "")
+    }
+}()
+guard let hint = arg("--chat"), ["read", "draft", "send", "readdraft", "sendfile", "sendfiles"].contains(action),
       action != "read" || requested > 0, !["draft", "send"].contains(action) || !messageText.isEmpty,
-      action != "sendfile" || (!fileName.isEmpty && !filePath.isEmpty && fileSha.count == 64) else {
+      action != "sendfile" || (!fileName.isEmpty && !filePath.isEmpty && fileSha.count == 64),
+      action != "sendfiles" || batch.count >= 2 else {
     emit(["approved": false, "why": "bad arguments"])
 }
 let reason = arg("--reason") ?? ""
@@ -145,9 +159,9 @@ final class FlowBanner: NSView {
     init(messenger: String, action: String, fileKind: String) {
         brand = brands[messenger] ?? (NSColor.systemGray, "bubble.left.fill")
         name = messenger
-        toMessenger = ["send", "draft", "sendfile"].contains(action)
+        toMessenger = ["send", "draft", "sendfile", "sendfiles"].contains(action)
         let files = ["photo": "photo.fill", "video": "video.fill"]
-        payload = action == "sendfile" ? files[fileKind] ?? "doc.fill"
+        payload = action == "sendfiles" ? "doc.on.doc.fill" : action == "sendfile" ? files[fileKind] ?? "doc.fill"
             : action.hasSuffix("draft") ? "square.and.pencil" : "text.bubble.fill"
         super.init(frame: NSRect(x: 0, y: 0, width: width, height: FlowBanner.height))
         translatesAutoresizingMaskIntoConstraints = false
@@ -300,10 +314,10 @@ DispatchQueue.main.async {
     windowPopup.selectItem(at: choices.firstIndex(of: requested) ?? 0)
 
     let titles = ["read": "خواندن پیام‌های", "readdraft": "خواندن پیش‌نویس در", "draft": "نوشتن پیش‌نویس در", "send": "ارسال پیام در",
-                  "sendfile": "ارسال فایل در"]
+                  "sendfile": "ارسال فایل در", "sendfiles": "ارسال \(fa(batch.count)) فایل در"]
     var rows: [NSView] = [FlowBanner(messenger: messenger, action: action, fileKind: fileKind), label("\u{200F}درخواست Claude برای \(titles[action]!) \(messenger)", font: .boldSystemFont(ofSize: 18))]
     if !reason.isEmpty { rows.append(label(reason, color: .secondaryLabelColor)) }
-    let sending = action == "send" || action == "sendfile"
+    let sending = ["send", "sendfile", "sendfiles"].contains(action)
     if sending || action == "draft" { rows.append(label(sending ? "گیرنده:" : "گفتگو:", font: .boldSystemFont(ofSize: 15))) }
     rows.append(chatPopup)
     if action == "read" { rows.append(windowPopup) }
@@ -332,6 +346,49 @@ DispatchQueue.main.async {
             iv.heightAnchor.constraint(equalToConstant: h).isActive = true
             rows.append(iv)
         }
+    }
+    if action == "sendfiles" {
+        rows.append(label("\u{200F}\(fa(batch.count)) فایلی که به همین ترتیب ارسال می‌شوند:", font: .boldSystemFont(ofSize: 15)))
+        rows.append(label("\u{200F}جمع حجم: \u{2066}\(totalSize)\u{2069}"))
+        // One read-only list: number, name and size, then the real path, SHA-256 start and caption of each file.
+        let list = NSMutableAttributedString()
+        let ltr = NSMutableParagraphStyle()
+        ltr.baseWritingDirection = .leftToRight
+        ltr.alignment = .left
+        ltr.paragraphSpacing = 8
+        let rtl = NSMutableParagraphStyle()
+        rtl.baseWritingDirection = .rightToLeft
+        rtl.alignment = .right
+        rtl.paragraphSpacing = 10
+        let small = NSFont.systemFont(ofSize: 12), mono = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
+        for (i, f) in batch.enumerated() {
+            list.append(NSAttributedString(string: "\(i + 1). \(f.name)  (\(f.size))\n",
+                attributes: [.font: NSFont.boldSystemFont(ofSize: 14), .foregroundColor: NSColor.labelColor, .paragraphStyle: ltr]))
+            list.append(NSAttributedString(string: "\(f.path)\nSHA-256: \(f.sha.prefix(16))…\n",
+                attributes: [.font: mono, .foregroundColor: NSColor.secondaryLabelColor, .paragraphStyle: ltr]))
+            if !f.caption.isEmpty {
+                list.append(NSAttributedString(string: "\u{200F}توضیح: \(f.caption)\n",
+                    attributes: [.font: small, .foregroundColor: NSColor.labelColor, .paragraphStyle: rtl]))
+            }
+        }
+        let tv = NSTextView(frame: NSRect(x: 0, y: 0, width: width - 4, height: 10))
+        tv.textStorage?.setAttributedString(list)
+        tv.isEditable = false
+        tv.isSelectable = true
+        tv.drawsBackground = false
+        tv.textContainerInset = NSSize(width: 6, height: 6)
+        tv.isVerticallyResizable = true
+        tv.textContainer?.widthTracksTextView = true
+        tv.layoutManager?.ensureLayout(for: tv.textContainer!)
+        let used = tv.layoutManager?.usedRect(for: tv.textContainer!).height ?? 80
+        let h = min(320, used + 16)
+        let sv = NSScrollView(frame: NSRect(x: 0, y: 0, width: width, height: h))
+        sv.documentView = tv
+        sv.hasVerticalScroller = used + 16 > 320
+        sv.borderType = .bezelBorder
+        sv.widthAnchor.constraint(equalToConstant: width).isActive = true
+        sv.heightAnchor.constraint(equalToConstant: h).isActive = true
+        rows.append(sv)
     }
     if action == "send" || action == "draft" || (action == "sendfile" && !messageText.isEmpty) {
         rows.append(label(action == "send" ? "متنی که ارسال می‌شود:" : action == "sendfile" ? "توضیح همراه فایل:" : "متن پیش‌نویس:",
@@ -384,7 +441,8 @@ DispatchQueue.main.async {
     if let icon = NSImage(contentsOf: icns) { alert.icon = icon }
     alert.accessoryView = stack
     let deny = alert.addButton(withTitle: "رد")
-    let approve = alert.addButton(withTitle: sending ? "ارسال" : action == "draft" ? "ذخیره‌ی پیش‌نویس" : "تأیید")
+    let approve = alert.addButton(withTitle: action == "sendfiles" ? "ارسال هر \(fa(batch.count)) فایل"
+        : sending ? "ارسال" : action == "draft" ? "ذخیره‌ی پیش‌نویس" : "تأیید")
     for b in alert.buttons { b.font = NSFont.systemFont(ofSize: 15); b.controlSize = .large }
     // Approve looks primary (blue) but only a click triggers it; deny keeps Esc, and Return is unbound.
     deny.keyEquivalent = "\u{1b}"
