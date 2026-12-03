@@ -303,6 +303,37 @@ final class FlowBanner: NSView {
     }
 }
 
+// Keeps the "from now on" checkbox and scope menu worded for the recipient currently picked.
+final class AlwaysWiring: NSObject {
+    let chat: NSPopUpButton, box: NSButton, text: NSTextField, scope: NSPopUpButton, kind: String, messenger: String
+    init(chat: NSPopUpButton, box: NSButton, text: NSTextField, scope: NSPopUpButton, kind: String, messenger: String) {
+        self.chat = chat; self.box = box; self.text = text; self.scope = scope; self.kind = kind; self.messenger = messenger
+        super.init()
+        text.addGestureRecognizer(NSClickGestureRecognizer(target: self, action: #selector(toggle)))
+        chat.target = self; chat.action = #selector(update)
+        scope.target = self; scope.action = #selector(update)
+        update()
+    }
+    @objc func update() {
+        let i = chat.indexOfSelectedItem
+        let picked = i >= 0 && i < candidates.count
+        // First-strong isolate keeps a Latin chat name from reordering the Persian sentence around it.
+        // The picker shows "name  (note)"; the sentence uses the name alone.
+        let bare = picked ? candidates[i].components(separatedBy: "  (").first ?? candidates[i] : ""
+        let name = picked ? "\u{2068}\(bare)\u{2069}" : ""
+        scope.item(at: 0)?.title = picked ? "\u{200F}فقط به «\(name)»" : "فقط به گیرنده‌ی انتخاب‌شده"
+        text.stringValue = scope.indexOfSelectedItem == 1
+            ? "\u{200F}از این به بعد ارسال \(kind) در \(messenger) را بدون پرسیدن انجام بده"
+            : "\u{200F}همیشه ارسال \(kind) به «\(name)» را بدون پرسیدن انجام بده"
+        box.isEnabled = picked
+        if !picked { box.state = .off }
+        scope.isEnabled = picked
+        text.textColor = picked ? .labelColor : .disabledControlTextColor
+    }
+    @objc func toggle() { if box.isEnabled { box.state = box.state == .on ? .off : .on } }
+}
+var alwaysWiring: AlwaysWiring?
+
 DispatchQueue.main.async {
     app.activate(ignoringOtherApps: true)
 
@@ -393,7 +424,14 @@ DispatchQueue.main.async {
     if action == "send" || action == "draft" || (action == "sendfile" && !messageText.isEmpty) {
         rows.append(label(action == "send" ? "متنی که ارسال می‌شود:" : action == "sendfile" ? "توضیح همراه فایل:" : "متن پیش‌نویس:",
                           font: .boldSystemFont(ofSize: 15)))
-        let tv = NSTextView(frame: NSRect(x: 0, y: 0, width: width - 4, height: 10))
+        let inner = NSScrollView.contentSize(forFrameSize: NSSize(width: width, height: 100), horizontalScrollerClass: nil,
+            verticalScrollerClass: NSScroller.self, borderType: .bezelBorder, controlSize: .regular, scrollerStyle: .overlay).width
+        let tv = NSTextView(frame: NSRect(x: 0, y: 0, width: inner, height: 10))
+        tv.minSize = NSSize(width: inner, height: 0)
+        tv.maxSize = NSSize(width: inner, height: .greatestFiniteMagnitude)
+        tv.isHorizontallyResizable = false
+        tv.autoresizingMask = [.width]
+        tv.textContainer?.lineFragmentPadding = 10   // mixed Persian/Latin lines can measure a little short
         tv.string = messageText
         tv.font = bodyFont
         tv.isEditable = false
@@ -423,20 +461,28 @@ DispatchQueue.main.async {
 
     // Standing permission: from now on, sends of this kind go out without this window (until revoked from the app's menu).
     let sendKind = action == "send" ? "پیام" : "فایل"
-    let alwaysBox = NSButton(checkboxWithTitle: "از این به بعد ارسال \(sendKind) را بدون پرسیدن انجام بده", target: nil, action: nil)
-    alwaysBox.font = bodyFont
+    let alwaysBox = NSButton(checkboxWithTitle: "", target: nil, action: nil)
     alwaysBox.state = .off
-    alwaysBox.userInterfaceLayoutDirection = .rightToLeft
-    alwaysBox.alignment = .right
-    alwaysBox.widthAnchor.constraint(equalToConstant: width).isActive = true
+    alwaysBox.setContentHuggingPriority(.required, for: .horizontal)
+    let alwaysText = label("", font: bodyFont)
+    alwaysText.removeConstraints(alwaysText.constraints)
+    alwaysText.preferredMaxLayoutWidth = width - 28
+    alwaysText.widthAnchor.constraint(equalToConstant: width - 28).isActive = true
+    let alwaysRow = NSStackView(views: [alwaysBox, alwaysText])
+    alwaysRow.orientation = .horizontal
+    alwaysRow.alignment = .firstBaseline
+    alwaysRow.spacing = 6
+    alwaysRow.userInterfaceLayoutDirection = .rightToLeft
+    alwaysRow.widthAnchor.constraint(equalToConstant: width).isActive = true
     let scopePopup = NSPopUpButton(frame: .zero, pullsDown: false)
-    scopePopup.addItems(withTitles: ["فقط به همین گفتگو", "به هر گفتگوی \(messenger) (فقط وقتی نام دقیقاً یکی باشد)"])
+    scopePopup.addItems(withTitles: ["", "به هر گفتگوی \(messenger) (فقط وقتی نام دقیقاً یکی باشد)"])
     scopePopup.font = bodyFont
     scopePopup.userInterfaceLayoutDirection = .rightToLeft
+    alwaysWiring = AlwaysWiring(chat: chatPopup, box: alwaysBox, text: alwaysText, scope: scopePopup, kind: sendKind, messenger: messenger)
     let scopeNote = label("لغو این اجازه: برنامه‌ی Messengers Gate ← «اجازه‌های دائمی ارسال».", font: .systemFont(ofSize: 12))
     scopeNote.textColor = .secondaryLabelColor
     if sending {
-        rows.append(alwaysBox)
+        rows.append(alwaysRow)
         rows.append(scopePopup)
         rows.append(scopeNote)
     }
@@ -448,7 +494,10 @@ DispatchQueue.main.async {
     stack.userInterfaceLayoutDirection = .rightToLeft
     stack.translatesAutoresizingMaskIntoConstraints = false
     let fit = stack.fittingSize
-    stack.frame = NSRect(x: 0, y: 0, width: width, height: fit.height)
+    // NSAlert puts a right-to-left accessory flush against the window's left edge; keep a margin there.
+    let margin: CGFloat = 20
+    stack.edgeInsets = NSEdgeInsets(top: 0, left: margin, bottom: 0, right: 0)
+    stack.frame = NSRect(x: 0, y: 0, width: width + margin, height: fit.height)
 
     let alert = NSAlert()
     alert.alertStyle = .informational
@@ -475,6 +524,7 @@ DispatchQueue.main.async {
     // Development aid: MG_SNAPSHOT=/path.png renders the window to a file and denies.
     if let snap = ProcessInfo.processInfo.environment["MG_SNAPSHOT"], let view = alert.window.contentView {
         alert.layout()
+        view.layoutSubtreeIfNeeded()
         if let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
             view.cacheDisplay(in: view.bounds, to: rep)
             try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: snap))
