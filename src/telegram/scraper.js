@@ -147,6 +147,14 @@ const PARSE = () => {
 /** Messages of one chat newer than `since`, oldest first, as {time: Date, sender, text}. */
 export async function readChat(page, chat, since, maxMessages) {
   await openChat(page, chat);
+  // A chat with unread messages opens at the first unread one, so scrolling up from there would
+  // miss everything newer. Jump to the newest message first (the "go down" corner button).
+  for (let i = 0; i < 6; i++) {
+    const down = page.locator('.bubbles-go-down:not(.hide)').first();
+    if (!(await down.isVisible().catch(() => false))) break;
+    await down.click({ timeout: 5000 }).catch(() => {});
+    await page.waitForTimeout(2000);
+  }
   const names = await senderNames(page);
   let msgs = await page.evaluate(PARSE);
   let reachedCutoff = false;
