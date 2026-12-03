@@ -45,18 +45,15 @@ case "$REG" in
   failed*) alert "ثبت خودکار در Claude Code انجام نشد. از فهرست بعدی «ثبت در Claude Code» را امتحان کنید." ;;
 esac
 
-  done
-  return 1
-}
-
 LOGIN="ورود به بله (اسکن QR)"
 LOGIN_SMS="ورود به پیامک (Google Messages)"
 LOGIN_TG="ورود به تلگرام (اسکن QR)"
 LOGIN_WA="ورود به واتس‌اپ (اسکن QR)"
+PERMS="اجازه‌های دائمی ارسال (مشاهده و لغو)"
 REGISTER="ثبت در Claude Code"
 FOLDER="نمایش پوشه‌ی داده و لاگ"
 CHOICE="$(osascript \
-  -e "set r to choose from list {\"$LOGIN\", \"$LOGIN_TG\", \"$LOGIN_WA\", \"$LOGIN_SMS\", \"$REGISTER\", \"$FOLDER\"} with title \"$TITLE\" with prompt \"دسترسی کنترل‌شده‌ی Claude به پیام‌رسان‌ها. چه کاری انجام شود؟\" OK button name \"اجرا\" cancel button name \"بستن\"" \
+  -e "set r to choose from list {\"$LOGIN\", \"$LOGIN_TG\", \"$LOGIN_WA\", \"$LOGIN_SMS\", \"$PERMS\", \"$REGISTER\", \"$FOLDER\"} with title \"$TITLE\" with prompt \"دسترسی کنترل‌شده‌ی Claude به پیام‌رسان‌ها. چه کاری انجام شود؟\" OK button name \"اجرا\" cancel button name \"بستن\"" \
   -e 'if r is false then return ""' -e 'return item 1 of r' 2>/dev/null)"
 
 case "$CHOICE" in
@@ -80,6 +77,31 @@ case "$CHOICE" in
     "$NODE" "$CLI" login gmessages >/dev/null 2>&1 \
       && alert "نشست پیامک ذخیره شد." \
       || alert "ورود به پیامک با خطا روبه‌رو شد. اگر پنجره‌ی دیگری از این برنامه باز است، آن را ببندید و دوباره امتحان کنید."
+    ;;
+  "$PERMS")
+    LIST="$("$NODE" "$CLI" permissions 2>/dev/null)"
+    if [[ -z "$LIST" ]]; then
+      alert "هیچ اجازه‌ی دائمی ارسالی ثبت نشده است. همه‌ی ارسال‌ها با پنجره‌ی تأیید انجام می‌شوند."
+    else
+      ALL="لغو همه‌ی اجازه‌ها"
+      # One item per permission: "[id] description"; the chosen ids are revoked.
+      ITEMS=()
+      while IFS=$'\t' read -r id desc; do ITEMS+=("[$id] $desc"); done <<< "$LIST"
+      ITEMS+=("$ALL")
+      PROMPT="این ارسال‌ها بدون پنجره‌ی تأیید انجام می‌شوند. اجازه‌هایی را که می‌خواهید لغو کنید انتخاب کنید:"
+      PICKED="$(osascript -e 'on run argv' \
+        -e 'set r to choose from list (items 2 thru -1 of argv) with title "Messengers Gate" with prompt (item 1 of argv) OK button name "لغو اجازه" cancel button name "بستن" with multiple selections allowed' \
+        -e 'if r is false then return ""' \
+        -e 'set text item delimiters of AppleScript to linefeed' \
+        -e 'return r as text' \
+        -e 'end run' "$PROMPT" "${ITEMS[@]}" 2>/dev/null)"
+      if [[ -n "$PICKED" ]]; then
+        if grep -qxF "$ALL" <<< "$PICKED"; then IDS=(all); else IDS=($(grep -oE '^\[[0-9a-f]{8}\]' <<< "$PICKED" | tr -d '[]')); fi
+        "$NODE" "$CLI" revoke "${IDS[@]}" >/dev/null 2>&1 \
+          && alert "اجازه‌های انتخاب‌شده لغو شد. از این پس این ارسال‌ها دوباره با پنجره‌ی تأیید انجام می‌شوند." \
+          || alert "لغو اجازه انجام نشد."
+      fi
+    fi
     ;;
   "$REGISTER")
     case "$("$NODE" "$CLI" register 2>/dev/null)" in

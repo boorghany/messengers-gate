@@ -421,6 +421,26 @@ DispatchQueue.main.async {
     photosBox.widthAnchor.constraint(equalToConstant: width).isActive = true
     if photosRequested && action == "read" { rows.append(photosBox) }
 
+    // Standing permission: from now on, sends of this kind go out without this window (until revoked from the app's menu).
+    let sendKind = action == "send" ? "پیام" : "فایل"
+    let alwaysBox = NSButton(checkboxWithTitle: "از این به بعد ارسال \(sendKind) را بدون پرسیدن انجام بده", target: nil, action: nil)
+    alwaysBox.font = bodyFont
+    alwaysBox.state = .off
+    alwaysBox.userInterfaceLayoutDirection = .rightToLeft
+    alwaysBox.alignment = .right
+    alwaysBox.widthAnchor.constraint(equalToConstant: width).isActive = true
+    let scopePopup = NSPopUpButton(frame: .zero, pullsDown: false)
+    scopePopup.addItems(withTitles: ["فقط به همین گفتگو", "به هر گفتگوی \(messenger) (فقط وقتی نام دقیقاً یکی باشد)"])
+    scopePopup.font = bodyFont
+    scopePopup.userInterfaceLayoutDirection = .rightToLeft
+    let scopeNote = label("لغو این اجازه: برنامه‌ی Messengers Gate ← «اجازه‌های دائمی ارسال».", font: .systemFont(ofSize: 12))
+    scopeNote.textColor = .secondaryLabelColor
+    if sending {
+        rows.append(alwaysBox)
+        rows.append(scopePopup)
+        rows.append(scopeNote)
+    }
+
     let stack = NSStackView(views: rows)
     stack.orientation = .vertical
     stack.alignment = .trailing
@@ -466,6 +486,9 @@ DispatchQueue.main.async {
     guard resp == .alertSecondButtonReturn else { emit(["approved": false, "why": "denied"]) }
     let pick = chatPopup.indexOfSelectedItem
     guard pick < candidates.count else { emit(["approved": false, "why": "no matching chat chosen"]) }
+    if sending && alwaysBox.state == .on {
+        emit(["approved": true, "candidate": pick, "always": scopePopup.indexOfSelectedItem == 0 ? "chat" : "messenger"])
+    }
     if action != "read" { emit(["approved": true, "candidate": pick]) }
     emit(["approved": true, "minutes": choices[windowPopup.indexOfSelectedItem], "candidate": pick,
           "photos": photosRequested && photosBox.state == .on])
